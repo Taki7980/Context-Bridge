@@ -1,5 +1,5 @@
 import { compactText, cloneAsRevision } from "../../../shared/compact.ts";
-import { approximateTokens, LIMITS, nowIso, parseContextPack, parseContextPackJson, sha256, uuid, type ContextPack, type TrustLevel } from "../../../shared/context-pack.ts";
+import { approximateTokens, LIMITS, nowIso, parseContextPack, parseContextPackJson, uuid, type ContextPack, type TrustLevel } from "../../../shared/context-pack.ts";
 import { createDelta } from "../../../shared/delta.ts";
 import { POLICY_REVISION, POLICY_TEXT } from "../../../shared/policies.ts";
 import { exportPublicJson, renderDelta, renderPack, type RenderResult } from "../../../shared/render.ts";
@@ -86,56 +86,64 @@ async function initialize(): Promise<void> {
 function bindEvents(): void {
   element<HTMLFormElement>("setupForm").addEventListener("submit", setupVault);
   element<HTMLFormElement>("unlockForm").addEventListener("submit", unlockVault);
-  lockButton.addEventListener("click", lockVault);
+  lockButton.addEventListener("click", () => void runSafe(lockVault));
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-reveal]")) button.addEventListener("click", togglePassword);
   element<HTMLInputElement>("setupPassphrase").addEventListener("input", updateStrength);
   manualInput.addEventListener("input", updateSourceCounts);
   trustSelect.addEventListener("change", () => { state.sourceTrust = trustSelect.value as TrustLevel; });
   element<HTMLButtonElement>("clearInputButton").addEventListener("click", clearSource);
-  element<HTMLButtonElement>("captureSelectionButton").addEventListener("click", captureSelection);
-  element<HTMLButtonElement>("providerCaptureButton").addEventListener("click", captureProvider);
+  element<HTMLButtonElement>("captureSelectionButton").addEventListener("click", () => void captureSelection());
+  element<HTMLButtonElement>("providerCaptureButton").addEventListener("click", () => void captureProvider());
   element<HTMLButtonElement>("reviewSourceButton").addEventListener("click", reviewSource);
   reviewedSource.addEventListener("input", () => {
     state.sourceText = reviewedSource.value;
     scanReviewedSource();
   });
   element<HTMLButtonElement>("redactCriticalButton").addEventListener("click", redactCriticalSource);
+  element<HTMLButtonElement>("redactWarningsButton").addEventListener("click", redactWarningsSource);
   sourceWarningAck.addEventListener("change", () => { state.sourceWarningsAcknowledged = sourceWarningAck.checked; updateSecurityContinue(); });
-  element<HTMLButtonElement>("continueToEditorButton").addEventListener("click", buildDraft);
+  element<HTMLButtonElement>("continueToEditorButton").addEventListener("click", () => void withBusy(element<HTMLButtonElement>("continueToEditorButton"), buildDraft));
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-back]")) {
     button.addEventListener("click", () => showView(button.dataset.back as ViewId));
   }
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-nav]")) {
-    button.addEventListener("click", () => navigate(button.dataset.nav as ViewId));
+    button.addEventListener("click", () => void runSafe(() => navigate(button.dataset.nav as ViewId)));
   }
   for (const id of editorInputIds()) element<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(id).addEventListener("input", markDirty);
   element<HTMLSelectElement>("policySelect").addEventListener("change", () => { markDirty(); updatePolicyEstimate(); });
-  element<HTMLButtonElement>("savePackButton").addEventListener("click", () => void saveCurrentPack());
+  element<HTMLButtonElement>("addArtifactButton").addEventListener("click", addManualArtifact);
+  element<HTMLInputElement>("newArtifactValue").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      addManualArtifact();
+    }
+  });
+  element<HTMLButtonElement>("savePackButton").addEventListener("click", () => void withBusy(element<HTMLButtonElement>("savePackButton"), async () => { await saveCurrentPack(); }));
   element<HTMLButtonElement>("previewButton").addEventListener("click", () => void saveAndPreview());
   element<HTMLSelectElement>("revisionSelect").addEventListener("change", selectRevision);
   element<HTMLButtonElement>("fullModeButton").addEventListener("click", () => setPreviewMode("full"));
   element<HTMLButtonElement>("deltaModeButton").addEventListener("click", () => setPreviewMode("delta"));
-  exportFormat.addEventListener("change", () => { state.previewFormat = exportFormat.value as "markdown" | "json"; void preparePreview(); });
-  destinationLabel.addEventListener("input", () => { if (state.previewMode === "delta") void preparePreview(); });
+  exportFormat.addEventListener("change", () => { state.previewFormat = exportFormat.value as "markdown" | "json"; void runSafe(() => preparePreview()); });
+  destinationLabel.addEventListener("input", () => { if (state.previewMode === "delta") void runSafe(() => preparePreview()); });
   element<HTMLButtonElement>("selectPreviewButton").addEventListener("click", () => outboundPreview.select());
-  element<HTMLButtonElement>("copyButton").addEventListener("click", copyReviewed);
-  element<HTMLButtonElement>("insertButton").addEventListener("click", insertReviewed);
-  element<HTMLButtonElement>("downloadButton").addEventListener("click", downloadReviewed);
-  element<HTMLButtonElement>("activateButton").addEventListener("click", activateReviewed);
+  element<HTMLButtonElement>("copyButton").addEventListener("click", () => void copyReviewed());
+  element<HTMLButtonElement>("insertButton").addEventListener("click", () => void insertReviewed());
+  element<HTMLButtonElement>("downloadButton").addEventListener("click", () => void downloadReviewed());
+  element<HTMLButtonElement>("activateButton").addEventListener("click", () => void activateReviewed());
   outboundWarningAck.addEventListener("change", () => updateOutboundButtons());
   element<HTMLButtonElement>("newPackButton").addEventListener("click", startNewPack);
-  element<HTMLInputElement>("packImportInput").addEventListener("change", importContextPack);
+  element<HTMLInputElement>("packImportInput").addEventListener("change", (event) => void runSafe(() => importContextPack(event)));
   element<HTMLInputElement>("packSearch").addEventListener("input", renderPacks);
-  element<HTMLFormElement>("settingsForm").addEventListener("submit", saveSettings);
-  element<HTMLButtonElement>("backupButton").addEventListener("click", exportBackup);
-  element<HTMLInputElement>("backupInput").addEventListener("change", importBackup);
-  element<HTMLFormElement>("passphraseForm").addEventListener("submit", changePassphrase);
-  element<HTMLButtonElement>("deleteAllPacksButton").addEventListener("click", deleteAllPacks);
-  element<HTMLButtonElement>("destroyVaultButton").addEventListener("click", destroyVault);
-  element<HTMLButtonElement>("clearAuditButton").addEventListener("click", clearAudit);
-  element<HTMLButtonElement>("revokeBridgeButton").addEventListener("click", revokeBridge);
-  element<HTMLButtonElement>("setupMcpButton").addEventListener("click", setupMcpBridge);
-  element<HTMLButtonElement>("checkMcpButton").addEventListener("click", checkMcpBridgeStatus);
+  element<HTMLFormElement>("settingsForm").addEventListener("submit", (event) => void saveSettings(event));
+  element<HTMLButtonElement>("backupButton").addEventListener("click", () => void withBusy(element<HTMLButtonElement>("backupButton"), exportBackup));
+  element<HTMLInputElement>("backupInput").addEventListener("change", () => void runSafe(importBackup));
+  element<HTMLFormElement>("passphraseForm").addEventListener("submit", (event) => void changePassphrase(event));
+  element<HTMLButtonElement>("deleteAllPacksButton").addEventListener("click", () => void withBusy(element<HTMLButtonElement>("deleteAllPacksButton"), deleteAllPacks));
+  element<HTMLButtonElement>("destroyVaultButton").addEventListener("click", () => void withBusy(element<HTMLButtonElement>("destroyVaultButton"), destroyVault));
+  element<HTMLButtonElement>("clearAuditButton").addEventListener("click", () => void withBusy(element<HTMLButtonElement>("clearAuditButton"), clearAudit));
+  element<HTMLButtonElement>("revokeBridgeButton").addEventListener("click", () => void withBusy(element<HTMLButtonElement>("revokeBridgeButton"), revokeBridge));
+  element<HTMLButtonElement>("setupMcpButton").addEventListener("click", () => void setupMcpBridge());
+  element<HTMLButtonElement>("checkMcpButton").addEventListener("click", () => void checkMcpBridgeStatus());
   window.addEventListener("beforeunload", (event) => {
     if (state.dirty) event.preventDefault();
   });
@@ -154,12 +162,68 @@ async function enterWorkspace(): Promise<void> {
   statusRail.hidden = false;
   bottomNav.hidden = false;
   lockButton.hidden = false;
+  const isBridge = Boolean(state.status?.bridgeBuild);
+  element<HTMLElement>("modeStatus").textContent = isBridge ? "Bridge build · inactive" : "Local only";
+  element<HTMLButtonElement>("setupMcpButton").disabled = !isBridge;
+  element<HTMLButtonElement>("checkMcpButton").disabled = !isBridge;
+  if (!isBridge) {
+    const mcpBadge = element<HTMLElement>("mcpBridgeStatusBadge");
+    mcpBadge.textContent = "Bridge build required";
+    mcpBadge.className = "status-badge status-badge--inactive";
+    const mcpNotice = element<HTMLElement>("mcpBridgeNotice");
+    mcpNotice.hidden = false;
+    mcpNotice.textContent = "Core build is local-only without nativeMessaging. Load dist/extension-bridge to enable the optional local MCP bridge.";
+  }
   state.settings = await send<VaultSettings>("GET_SETTINGS");
   applySettingsToUi();
   setVaultUi(true);
   await loadPacks();
   showView("captureView");
   void detectActiveProvider();
+}
+
+function clearSensitiveUiState(): void {
+  state.currentPack = undefined;
+  state.persistedPack = undefined;
+  state.currentRecord = undefined;
+  state.sourceText = "";
+  state.sourceCharacters = 0;
+  state.sourceTrust = "user";
+  state.sourceMeta = undefined;
+  state.sourceFindings = [];
+  state.sourceWarningsAcknowledged = false;
+  state.artifacts = [];
+  state.dirty = false;
+  state.previewText = "";
+  state.previewRender = undefined;
+  state.previewFindings = [];
+  state.packSummaries = [];
+  manualInput.value = "";
+  draftTitle.value = "";
+  trustSelect.value = "user";
+  reviewedSource.value = "";
+  sourceWarningAck.checked = false;
+  outboundPreview.value = "";
+  outboundWarningAck.checked = false;
+  destinationLabel.value = "";
+  element<HTMLInputElement>("newArtifactValue").value = "";
+  for (const id of editorInputIds()) {
+    const field = element<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(id);
+    field.value = id === "editorSensitivity" ? "normal" : "";
+  }
+  element<HTMLSelectElement>("policySelect").value = "off";
+  element<HTMLElement>("findingsList").replaceChildren();
+  element<HTMLElement>("outboundFindings").replaceChildren();
+  element<HTMLElement>("artifactList").replaceChildren();
+  element<HTMLElement>("packsList").replaceChildren();
+  element<HTMLElement>("auditList").replaceChildren();
+  element<HTMLElement>("destinationSuggestions").replaceChildren();
+  const chips = element<HTMLElement>("destinationChips");
+  chips.replaceChildren();
+  chips.hidden = true;
+  element<HTMLElement>("scanStatus").textContent = "Not scanned";
+  updateSourceCounts();
+  updateDirtyUi();
 }
 
 async function setupVault(event: SubmitEvent): Promise<void> {
@@ -193,10 +257,7 @@ async function lockVault(): Promise<void> {
   bottomNav.hidden = true;
   lockButton.hidden = true;
   lockedView.hidden = false;
-  state.currentPack = undefined;
-  state.persistedPack = undefined;
-  state.currentRecord = undefined;
-  state.previewText = "";
+  clearSensitiveUiState();
   setVaultUi(false);
 }
 
@@ -213,6 +274,7 @@ async function lockLocallyFromTimeout(): Promise<void> {
   bottomNav.hidden = true;
   lockButton.hidden = true;
   lockedView.hidden = false;
+  clearSensitiveUiState();
   setVaultUi(false);
   toast("Vault auto-locked after inactivity");
 }
@@ -330,7 +392,7 @@ function reviewSource(): void {
 function scanReviewedSource(): void {
   try {
     state.sourceFindings = scanText(state.sourceText, { trust: state.sourceTrust, blockedPatterns: state.settings.blockedPatterns });
-    renderFindings(state.sourceFindings, element("findingsList"));
+    renderFindings(state.sourceFindings, element("findingsList"), { onRedact: redactSingleFinding });
     const critical = state.sourceFindings.filter((finding) => finding.severity === "critical").length;
     const warnings = state.sourceFindings.filter((finding) => finding.severity === "warning").length;
     element<HTMLElement>("findingSummary").replaceChildren(
@@ -343,6 +405,7 @@ function scanReviewedSource(): void {
     score.classList.toggle("blocked", critical > 0);
     element<HTMLElement>("noFindings").hidden = state.sourceFindings.length > 0;
     element<HTMLButtonElement>("redactCriticalButton").hidden = critical === 0;
+    element<HTMLButtonElement>("redactWarningsButton").hidden = warnings === 0;
     element<HTMLElement>("sourceWarningAckRow").hidden = warnings === 0;
     element<HTMLElement>("scanStatus").textContent = critical ? "Secrets blocked" : warnings ? "Warnings found" : "Scan clear";
     updateSecurityContinue();
@@ -365,6 +428,24 @@ function redactCriticalSource(): void {
   updateSourceCounts();
   scanReviewedSource();
   toast("Critical secret candidates were fully redacted");
+}
+
+function redactWarningsSource(): void {
+  state.sourceText = redactFindings(state.sourceText, state.sourceFindings, ["warning"]);
+  reviewedSource.value = state.sourceText;
+  manualInput.value = state.sourceText;
+  updateSourceCounts();
+  scanReviewedSource();
+  toast("Warning candidates were redacted");
+}
+
+function redactSingleFinding(finding: SecurityFinding): void {
+  state.sourceText = redactFindings(state.sourceText, [finding], [finding.severity]);
+  reviewedSource.value = state.sourceText;
+  manualInput.value = state.sourceText;
+  updateSourceCounts();
+  scanReviewedSource();
+  toast(labelize(finding.category) + " redacted");
 }
 
 async function buildDraft(): Promise<void> {
@@ -496,9 +577,9 @@ async function saveCurrentPack(): Promise<ContextPack> {
   const rendered = renderPack(packToSave, { budget: state.settings.contextBudget });
   const findings = scanText(rendered.text + "\n" + exportPublicJson(packToSave), { trust: "agent", blockedPatterns: state.settings.blockedPatterns });
   if (hasCriticalFindings(findings)) {
-    showView("previewView");
     state.currentPack = packToSave;
-    await preparePreview();
+    await preparePreview(packToSave);
+    showView("previewView");
     throw new Error("Critical secrets block encrypted save until they are redacted");
   }
   const warnings = findings.some((finding) => finding.severity === "warning");
@@ -563,6 +644,30 @@ function renderArtifacts(): void {
   }
 }
 
+function addManualArtifact(): void {
+  const typeSelect = element<HTMLSelectElement>("newArtifactType");
+  const valueInput = element<HTMLInputElement>("newArtifactValue");
+  const value = valueInput.value.trim();
+  if (!value) return;
+  const type = typeSelect.value as ContextPack["artifacts"][number]["type"];
+  if (state.artifacts.some((item) => item.type === type && item.value === value)) {
+    toast("Artifact already exists");
+    return;
+  }
+  if (state.artifacts.length >= LIMITS.artifacts) {
+    toast("Maximum of " + LIMITS.artifacts + " exact artifacts reached", true);
+    return;
+  }
+  const sourceId = state.currentPack?.sources[0]?.id;
+  state.artifacts = [
+    ...state.artifacts,
+    { id: uuid(), type, value: value.slice(0, LIMITS.artifact), ...(sourceId ? { sourceId } : {}), exact: true },
+  ];
+  valueInput.value = "";
+  markDirty();
+  renderArtifacts();
+}
+
 function updatePolicyEstimate(): void {
   const profile = element<HTMLSelectElement>("policySelect").value as keyof typeof POLICY_TEXT;
   element<HTMLElement>("policyEstimate").textContent = profile === "off"
@@ -575,12 +680,13 @@ function setPreviewMode(mode: "full" | "delta"): void {
   element<HTMLButtonElement>("fullModeButton").classList.toggle("active", mode === "full");
   element<HTMLButtonElement>("deltaModeButton").classList.toggle("active", mode === "delta");
   element<HTMLElement>("previewModeBadge").textContent = mode === "full" ? "Full" : "Delta";
-  void preparePreview();
+  void runSafe(() => preparePreview());
 }
 
-async function preparePreview(): Promise<void> {
-  const pack = state.persistedPack ?? state.currentPack;
+async function preparePreview(packOverride?: ContextPack): Promise<void> {
+  const pack = packOverride ?? (state.dirty ? state.currentPack : (state.persistedPack ?? state.currentPack));
   if (!pack) return;
+  renderDestinationSuggestions();
   let render: RenderResult;
   let exportValue: unknown = pack;
   if (state.previewMode === "delta") {
@@ -619,6 +725,29 @@ async function preparePreview(): Promise<void> {
   updateOutboundButtons();
 }
 
+function renderDestinationSuggestions(): void {
+  const datalist = element<HTMLElement>("destinationSuggestions");
+  const chips = element<HTMLElement>("destinationChips");
+  const entries = Object.entries(state.currentRecord?.destinations ?? {});
+  datalist.replaceChildren();
+  chips.replaceChildren();
+  for (const [label, info] of entries) {
+    const option = document.createElement("option");
+    option.value = label;
+    datalist.append(option);
+    const chipButton = document.createElement("button");
+    chipButton.type = "button";
+    chipButton.className = "destination-chip";
+    chipButton.textContent = label + " · r" + info.revision;
+    chipButton.addEventListener("click", () => {
+      destinationLabel.value = label;
+      if (state.previewMode === "delta") void runSafe(() => preparePreview());
+    });
+    chips.append(chipButton);
+  }
+  chips.hidden = entries.length === 0;
+}
+
 function blockedPreview(reason: string): RenderResult {
   return { text: "# DELTA UNAVAILABLE\n\n" + reason, mode: "delta", characters: reason.length, approximateTokens: approximateTokens(reason), omittedEvidence: 0, blocked: true, reason };
 }
@@ -634,7 +763,8 @@ function updateMetrics(text: string): void {
 
 function updateOutboundButtons(): void {
   const warnings = state.previewFindings.some((finding) => finding.severity === "warning");
-  const blocked = Boolean(state.previewRender?.blocked) || hasCriticalFindings(state.previewFindings) || (warnings && !outboundWarningAck.checked);
+  const unsaved = !state.persistedPack || state.dirty;
+  const blocked = unsaved || Boolean(state.previewRender?.blocked) || hasCriticalFindings(state.previewFindings) || (warnings && !outboundWarningAck.checked);
   for (const id of ["copyButton", "insertButton", "downloadButton", "activateButton"]) element<HTMLButtonElement>(id).disabled = blocked;
   if (state.status && !state.status.bridgeBuild) element<HTMLButtonElement>("activateButton").title = "Requires the separate bridge-enabled extension build";
 }
@@ -680,8 +810,14 @@ async function insertReviewed(): Promise<void> {
       acknowledgeWarnings: outboundWarningAck.checked,
     });
     if (!result.inserted) {
-      await navigator.clipboard.writeText(state.previewText);
-      toast("Adapter failed safely; reviewed context copied instead");
+      try {
+        await navigator.clipboard.writeText(state.previewText);
+        toast((result.reason ? result.reason + ". " : "") + "Reviewed context copied instead");
+      } catch {
+        outboundPreview.focus();
+        outboundPreview.select();
+        throw new Error((result.reason ? result.reason + ". " : "") + "Clipboard fallback failed; preview is selected for manual copy.");
+      }
     } else {
       toast("Inserted " + (result.insertedCharacters ?? 0).toLocaleString() + " characters without sending");
     }
@@ -739,6 +875,7 @@ async function recordOutbound(operation: string): Promise<void> {
     },
   });
   state.currentRecord = await send<PackRecord>("GET_PACK_RECORD", { id: pack.id });
+  renderDestinationSuggestions();
 }
 
 async function loadPacks(): Promise<void> {
@@ -810,9 +947,9 @@ function packCard(pack: PackSummary): HTMLElement {
   const actions = document.createElement("div");
   actions.className = "pack-actions";
   actions.append(
-    iconButton("Open " + pack.title, "→", () => void openPack(pack.id)),
-    iconButton("Duplicate " + pack.title, "⧉", () => void duplicatePack(pack.id)),
-    iconButton("Delete " + pack.title, "×", () => void deletePack(pack.id, pack.title)),
+    iconButton("Open " + pack.title, "→", () => void runSafe(() => openPack(pack.id))),
+    iconButton("Duplicate " + pack.title, "⧉", () => void runSafe(() => duplicatePack(pack.id))),
+    iconButton("Delete " + pack.title, "×", () => void runSafe(() => deletePack(pack.id, pack.title))),
   );
   row.append(icon, body, actions);
   return row;
@@ -834,19 +971,21 @@ async function openPack(id: string): Promise<void> {
 async function duplicatePack(id: string): Promise<void> {
   const original = await send<ContextPack>("GET_PACK", { id });
   const timestamp = nowIso();
-  const duplicate = parseContextPack({
-    ...original,
+  const { parentRevision: _removed, ...rest } = original;
+  const clean = parseContextPack({
+    ...rest,
     id: uuid(),
     revision: 1,
     title: (original.title + " copy").slice(0, 160),
     createdAt: timestamp,
     updatedAt: timestamp,
-    parentRevision: undefined,
   });
-  const plain = { ...duplicate } as Record<string, unknown>;
-  delete plain.parentRevision;
-  const clean = parseContextPack(plain);
-  await send("SAVE_PACK", { pack: clean, acknowledgeWarnings: true });
+  const rendered = renderPack(clean, { budget: state.settings.contextBudget });
+  const findings = scanText(rendered.text + "\n" + exportPublicJson(clean), { trust: "agent", blockedPatterns: state.settings.blockedPatterns });
+  if (hasCriticalFindings(findings)) throw new Error("Critical secrets block saving this duplicate");
+  const hasWarnings = findings.some((finding) => finding.severity === "warning");
+  if (hasWarnings && !window.confirm("This duplicate contains sensitive-data or prompt-injection warnings. Save it encrypted?")) return;
+  await send("SAVE_PACK", { pack: clean, acknowledgeWarnings: hasWarnings });
   await loadPacks();
   toast("Pack duplicated encrypted");
 }
@@ -890,9 +1029,11 @@ async function saveSettings(event: SubmitEvent): Promise<void> {
     theme: element<HTMLSelectElement>("themeSelect").value,
     blockedPatterns: splitLines(element<HTMLTextAreaElement>("blockedPatterns").value),
   };
-  state.settings = await send<VaultSettings>("SAVE_SETTINGS", { settings });
-  applyTheme(state.settings.theme);
-  toast("Encrypted settings saved");
+  await withBusy(event.submitter as HTMLButtonElement | null, async () => {
+    state.settings = await send<VaultSettings>("SAVE_SETTINGS", { settings });
+    applyTheme(state.settings.theme);
+    toast("Encrypted settings saved");
+  });
 }
 
 async function exportBackup(): Promise<void> {
@@ -999,7 +1140,7 @@ async function setupMcpBridge(): Promise<void> {
         mcpServers: {
           "context-bridge": {
             command: "node",
-            args: ["%LOCALAPPDATA%\\ContextBridge\\native-host.mjs"],
+            args: ["/absolute/path/to/Context-Bridge/dist/bridge/local/server.mjs"],
           },
         },
       }, null, 2);
@@ -1039,7 +1180,7 @@ function showView(id: ViewId): void {
   element<HTMLElement>(id).querySelector<HTMLElement>("h1, button, input, textarea, select")?.focus({ preventScroll: true });
 }
 
-function renderFindings(findings: SecurityFinding[], container: HTMLElement): void {
+function renderFindings(findings: SecurityFinding[], container: HTMLElement, options: { onRedact?: (finding: SecurityFinding) => void } = {}): void {
   container.replaceChildren();
   for (const finding of findings.slice(0, 80)) {
     const row = document.createElement("article");
@@ -1048,30 +1189,40 @@ function renderFindings(findings: SecurityFinding[], container: HTMLElement): vo
     icon.className = "finding-icon";
     icon.textContent = finding.severity === "critical" ? "!" : finding.category === "prompt-injection" ? "↯" : "i";
     const body = document.createElement("div");
+    const header = document.createElement("div");
+    header.className = "finding-header";
     const title = document.createElement("strong");
     title.textContent = labelize(finding.category) + " · " + finding.severity;
+    header.append(title);
+    if (options.onRedact) {
+      const redactButton = document.createElement("button");
+      redactButton.type = "button";
+      redactButton.className = "finding-redact-button";
+      redactButton.textContent = "Redact";
+      redactButton.setAttribute("aria-label", "Redact " + labelize(finding.category));
+      redactButton.addEventListener("click", () => options.onRedact?.(finding));
+      header.append(redactButton);
+    }
     const detail = document.createElement("small");
     detail.textContent = finding.explanation + " " + finding.remediation;
     const masked = document.createElement("span");
     masked.className = "masked";
     masked.textContent = finding.maskedPreview;
-    body.append(title, detail, masked);
+    body.append(header, detail, masked);
     row.append(icon, body);
     container.append(row);
   }
-}
-
-function updateOutboundBadge(): void {
-  element<HTMLElement>("scanPill").hidden = false;
+  if (findings.length > 80) {
+    const overflow = document.createElement("small");
+    overflow.className = "finding-overflow";
+    overflow.textContent = "+ " + (findings.length - 80) + " more findings not shown. Use bulk redact or refine the source.";
+    container.append(overflow);
+  }
 }
 
 function setVaultUi(unlocked: boolean): void {
   element<HTMLElement>("vaultStatus").textContent = unlocked ? "Vault unlocked" : "Vault locked";
   element<HTMLElement>("vaultDot").style.background = unlocked ? "var(--success)" : "var(--danger)";
-}
-
-function updateSecurityBadge(): void {
-  updateOutboundBadge();
 }
 
 function summary(label: string, value: number, caption: string): HTMLElement {
@@ -1112,17 +1263,29 @@ async function send<T = unknown>(type: string, payload: Record<string, unknown> 
   return response.data as T;
 }
 
-async function withBusy(button: HTMLButtonElement, action: () => Promise<void>): Promise<void> {
-  const original = button.textContent;
-  button.disabled = true;
-  button.textContent = "Working…";
+async function withBusy(button: HTMLButtonElement | null, action: () => Promise<void>): Promise<void> {
+  const original = button?.textContent ?? "";
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Working…";
+  }
   try {
     await action();
   } catch (error) {
     toast(safeMessage(error), true);
   } finally {
-    button.disabled = false;
-    button.textContent = original;
+    if (button) {
+      button.disabled = false;
+      button.textContent = original;
+    }
+  }
+}
+
+async function runSafe(action: () => Promise<void>): Promise<void> {
+  try {
+    await action();
+  } catch (error) {
+    toast(safeMessage(error), true);
   }
 }
 
@@ -1176,6 +1339,3 @@ function applyTheme(theme: VaultSettings["theme"]): void {
   if (theme === "system") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = theme;
 }
-
-void sha256;
-void updateSecurityBadge;

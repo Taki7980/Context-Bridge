@@ -70,3 +70,23 @@ test("remote development store treats an expired encrypted share as inactive", a
   assert.equal(await store.cleanup(), 0);
   await store.close();
 });
+
+test("local state rejects critical secrets inside pack even when rendered text is clean", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "context-bridge-state-secret-"));
+  process.env.CONTEXT_BRIDGE_STATE_DIR = directory;
+  try {
+    const base = await makePack();
+    const pack = {
+      ...base,
+      evidence: [{ id: crypto.randomUUID(), sourceId: base.sources[0]!.id, text: "sk-proj-FAKEONLYNOTREAL123456789012345" }],
+    };
+    await assert.rejects(
+      () => writeActive({ pack, rendered: "# CONTEXT PACK\n\nClean rendered text only", expiresAt: new Date(Date.now() + 60_000).toISOString() }),
+      /Critical secret detected/,
+    );
+  } finally {
+    await revokeActive();
+    delete process.env.CONTEXT_BRIDGE_STATE_DIR;
+    await rm(directory, { recursive: true, force: true });
+  }
+});

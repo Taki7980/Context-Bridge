@@ -3,7 +3,8 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
-import { contextPackSchema, nowIso, type ContextPack } from "../../../shared/context-pack.ts";
+import { assertSafeObject, contextPackSchema, nowIso, type ContextPack } from "../../../shared/context-pack.ts";
+import { exportPublicJson } from "../../../shared/render.ts";
 import { hasCriticalFindings, scanText } from "../../../shared/security.ts";
 
 const activePayloadSchema = z.object({
@@ -49,10 +50,14 @@ async function ensureKey(): Promise<Buffer> {
 }
 
 export async function writeActive(value: unknown): Promise<ActivePayload> {
+  assertSafeObject(value);
   const payload = activePayloadSchema.parse(value);
   const expires = Date.parse(payload.expiresAt);
   if (expires <= Date.now() || expires > Date.now() + 60 * 60_000) throw new Error("Activation expiry must be within the next 60 minutes");
-  const findings = scanText(payload.rendered, { trust: "agent" });
+  const findings = [
+    ...scanText(payload.rendered, { trust: "agent" }),
+    ...scanText(exportPublicJson(payload.pack), { trust: "agent" }),
+  ];
   if (hasCriticalFindings(findings)) throw new Error("Critical secret detected by local bridge");
   const key = await ensureKey();
   const iv = randomBytes(12);

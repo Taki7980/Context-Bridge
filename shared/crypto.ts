@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { nowIso } from "./context-pack.ts";
 
-export const DEFAULT_KDF_ITERATIONS = 310_000;
+export const DEFAULT_KDF_ITERATIONS = 600_000;
 
 const kdfSchema = z.object({
   name: z.literal("PBKDF2"),

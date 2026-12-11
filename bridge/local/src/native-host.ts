@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { assertSafeObject } from "../../../shared/context-pack.ts";
 import { readActive, revokeActive, writeActive } from "./state.ts";
 
 const messageSchema = z.discriminatedUnion("type", [
@@ -51,6 +52,7 @@ async function handle(bytes: Buffer): Promise<void> {
   let requestId: string = crypto.randomUUID();
   try {
     const raw = JSON.parse(bytes.toString("utf8")) as unknown;
+    assertSafeObject(raw);
     if (raw && typeof raw === "object" && typeof (raw as Record<string, unknown>).requestId === "string") requestId = String((raw as Record<string, unknown>).requestId);
     const message = messageSchema.parse(raw);
     if (message.type === "activate") {

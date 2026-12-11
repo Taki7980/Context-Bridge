@@ -1,18 +1,63 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { captureVisibleConversation, insertProviderText, resolveProvider } from "../../extension/src/providers/registry.ts";
+import { captureVisibleConversation, insertProviderText, isKnownProvider, resolveProvider } from "../../extension/src/providers/registry.ts";
 
-test("resolveProvider always returns generic", () => {
-  assert.equal(resolveProvider("https://chatgpt.com/c/fixture").id, "generic");
+test("resolveProvider identifies known HTTPS AI providers and falls back to generic", () => {
+  const known = [
+    ["https://chatgpt.com/c/fixture", "chatgpt", "ChatGPT"],
+    ["https://chat.openai.com/c/fixture", "chatgpt", "ChatGPT"],
+    ["https://claude.ai/chat/123", "claude", "Claude"],
+    ["https://gemini.google.com/app/123", "gemini", "Gemini"],
+    ["https://www.perplexity.ai/search/123", "perplexity", "Perplexity"],
+    ["https://chat.deepseek.com/a/chat/123", "deepseek", "DeepSeek"],
+    ["https://grok.com/c/123", "grok", "Grok"],
+    ["https://copilot.microsoft.com/chats/123", "copilot", "Microsoft Copilot"],
+  ] as const;
+  for (const [url, id, name] of known) {
+    assert.deepEqual(resolveProvider(url), { id, name, trust: "agent" });
+    assert.equal(isKnownProvider(url), true);
+  }
+  assert.deepEqual(resolveProvider("http://chatgpt.com/c/fixture"), { id: "generic", name: "AI Assistant", trust: "web" });
+  assert.deepEqual(resolveProvider("https://example.test/article"), { id: "generic", name: "AI Assistant", trust: "web" });
+  assert.equal(isKnownProvider("https://example.test/article"), false);
 });
 
-test("provider capture uses generic CSS selectors", () => {
-  installBrowserFakes("chatgpt.com", [
-    { innerText: "Visible user message", getClientRects: () => [{}], contains: () => false },
-    { innerText: "Visible assistant response", getClientRects: () => [{}], contains: () => false }
-  ], "");
-  const text = "Visible user message\n\nVisible assistant response";
-  assert.deepEqual(captureVisibleConversation("generic"), {
+test("provider capture uses tiered selectors and preserves chronological DOM order", () => {
+  const makeNode = (pos: number, text: string) => ({
+    pos,
+    innerText: text,
+    getClientRects: () => [{}],
+    contains: () => false,
+    compareDocumentPosition(other: { pos: number }) {
+      if (this.pos < other.pos) return 4;
+      if (this.pos > other.pos) return 2;
+      return 0;
+    },
+  });
+  const u1 = makeNode(1, "User turn 1");
+  const m1 = makeNode(2, "Model turn 1");
+  const u2 = makeNode(3, "User turn 2");
+  const m2 = makeNode(4, "Model turn 2");
+  Object.defineProperty(globalThis, "location", { configurable: true, value: { hostname: "gemini.google.com" } });
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: {
+      querySelectorAll: (selector: string) => {
+        if (selector === "user-query") return [u1, u2];
+        if (selector === "model-response") return [m1, m2];
+        return [];
+      },
+      querySelector: () => null,
+      body: { innerText: "" },
+    },
+  });
+  Object.defineProperty(globalThis, "getComputedStyle", {
+    configurable: true,
+    value: () => ({ visibility: "visible" }),
+  });
+
+  const text = "User turn 1\n\nModel turn 1\n\nUser turn 2\n\nModel turn 2";
+  assert.deepEqual(captureVisibleConversation("gemini"), {
     ok: true,
     text,
     characters: text.length,

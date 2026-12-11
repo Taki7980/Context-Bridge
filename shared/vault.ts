@@ -8,6 +8,8 @@ const SESSION_ACTIVITY = "cb:last-activity";
 const PACK_PREFIX = "cb:pack:";
 const SETTINGS_KEY = "cb:special:settings";
 const AUDIT_KEY = "cb:special:audit";
+const PACK_RECORD_KEY_PATTERN = /^cb:pack:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const BACKUP_PACK_KEY_PATTERN = /^cb:pack:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?::pending)?$/i;
 
 const vaultMetaSchema = z.object({
   version: z.literal(1),
@@ -146,10 +148,19 @@ export class Vault {
       if (!isVerifier(verifier)) return false;
       this.#key = key;
       this.#meta = meta;
-      await this.touch();
+      const settings = await this.getSettings();
+      const activity = await this.session.get(SESSION_ACTIVITY);
+      if (typeof activity === "number" && Date.now() - activity > settings.autoLockMinutes * 60_000) {
+        await this.lock();
+        return false;
+      }
+      if (typeof activity !== "number") await this.touch();
+      await this.sweepExpired();
       return true;
     } catch {
       await this.session.remove([SESSION_KEY, SESSION_ACTIVITY]);
+      this.#key = undefined;
+      this.#meta = undefined;
       return false;
     }
   }
@@ -168,7 +179,7 @@ export class Vault {
     if (this.#key) await this.session.set({ [SESSION_ACTIVITY]: Date.now() });
   }
 
-  async enforceInactivity(): Promise<boolean> {
+  async enforceInactivity(touch = true): Promise<boolean> {
     if (!this.#key) return false;
     const settings = await this.getSettings();
     const activity = await this.session.get(SESSION_ACTIVITY);
@@ -176,7 +187,7 @@ export class Vault {
       await this.lock();
       return true;
     }
-    await this.touch();
+    if (touch) await this.touch();
     return false;
   }
 
@@ -196,16 +207,7 @@ export class Vault {
       createdAt: pack.createdAt,
       ...(pack.expiresAt ? { expiresAt: pack.expiresAt } : {}),
     });
-    const finalKey = PACK_PREFIX + pack.id;
-    const tempKey = finalKey + ":pending";
-    await this.local.set({ [tempKey]: envelope });
-    try {
-      await this.local.set({ [finalKey]: envelope });
-      await this.local.remove([tempKey]);
-    } catch (error) {
-      await this.local.remove([tempKey]).catch(() => undefined);
-      throw error;
-    }
+    await this.writeEncryptedPack(pack.id, envelope);
     await this.touch();
     return pack;
   }
@@ -264,7 +266,8 @@ export class Vault {
       createdAt: record.current.createdAt,
       ...(record.current.expiresAt ? { expiresAt: record.current.expiresAt } : {}),
     });
-    await this.local.set({ [PACK_PREFIX + id]: envelope });
+    await this.writeEncryptedPack(id, envelope);
+    await this.touch();
   }
 
   async deletePack(id: string): Promise<void> {
@@ -351,7 +354,13 @@ export class Vault {
 
   async exportBackup(): Promise<string> {
     this.requireKey();
-    const records = await this.local.getAll();
+    const all = await this.local.getAll();
+    const records: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(all)) {
+      if (key === META_KEY || key === SETTINGS_KEY || key === AUDIT_KEY || PACK_RECORD_KEY_PATTERN.test(key)) {
+        records[key] = value;
+      }
+    }
     const backup: Backup = { backupVersion: 1, exportedAt: nowIso(), records };
     return JSON.stringify(backup, null, 2) + "\n";
   }
@@ -368,9 +377,8 @@ export class Vault {
     const importedKeys = Object.keys(backup.records);
     if (importedKeys.length > 2_500) throw new Error("Backup contains too many records");
     if (!(META_KEY in backup.records) || !(SETTINGS_KEY in backup.records) || !(AUDIT_KEY in backup.records)) throw new Error("Backup is missing required vault records");
-    const packKey = /^cb:pack:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?::pending)?$/i;
     for (const key of importedKeys) {
-      if (![META_KEY, SETTINGS_KEY, AUDIT_KEY].includes(key) && !packKey.test(key)) throw new Error("Backup contains an unsupported record key");
+      if (![META_KEY, SETTINGS_KEY, AUDIT_KEY].includes(key) && !BACKUP_PACK_KEY_PATTERN.test(key)) throw new Error("Backup contains an unsupported record key");
     }
     vaultMetaSchema.parse(backup.records[META_KEY]);
     for (const [key, value] of Object.entries(backup.records)) {
@@ -430,6 +438,19 @@ export class Vault {
   private requireMeta(): z.infer<typeof vaultMetaSchema> {
     if (!this.#meta) throw new Error("Vault is locked");
     return this.#meta;
+  }
+
+  private async writeEncryptedPack(id: string, envelope: EncryptedEnvelope): Promise<void> {
+    const finalKey = PACK_PREFIX + id;
+    const tempKey = finalKey + ":pending";
+    await this.local.set({ [tempKey]: envelope });
+    try {
+      await this.local.set({ [finalKey]: envelope });
+      await this.local.remove([tempKey]);
+    } catch (error) {
+      await this.local.remove([tempKey]).catch(() => undefined);
+      throw error;
+    }
   }
 
   private async readPackRecord(id: string, preserveCorruption: boolean): Promise<PackRecord | undefined> {

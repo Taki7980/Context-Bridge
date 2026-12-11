@@ -4,13 +4,15 @@ Provider helpers are optional active-tab conveniences. Manual paste and reviewed
 
 | Adapter | Exact HTTPS hosts | Visible conversation selectors | Composer selectors |
 | --- | --- | --- | --- |
-| ChatGPT | `chatgpt.com`, `chat.openai.com` | `[data-message-author-role]`, conversation turns, `main article`, prose fallbacks | `#prompt-textarea`, named prompt textarea, narrow contenteditable fallback |
-| Claude | `claude.ai` | named user/assistant/streaming test IDs | named composer contenteditable, ProseMirror fallback |
-| Gemini | `gemini.google.com` | `user-query`, `.query-text`, `model-response .markdown`, response/query fallbacks, named test IDs | rich-textarea contenteditable, QL editor, textarea |
+| ChatGPT | `chatgpt.com`, `chat.openai.com` | `[data-message-author-role]`, `[data-testid^='conversation-turn']`, tiered generic fallbacks | `#prompt-textarea`, `textarea[data-testid='prompt-textarea']`, `div#prompt-textarea[contenteditable='true']`, generic fallbacks |
+| Claude | `claude.ai` | `[data-testid^='user-message']`, `[data-testid='assistant-message']`, `[data-is-streaming]`, `[data-message-author-role]`, tiered generic fallbacks | `[data-testid='composer-input']`, `div.ProseMirror[contenteditable='true']`, composer test ID, generic fallbacks |
+| Gemini | `gemini.google.com` | `user-query`, `model-response`, `message-content`, `.query-text`, `model-response .markdown`, tiered generic fallbacks | `rich-textarea [contenteditable='true']`, `.ql-editor[contenteditable='true']`, generic fallbacks |
+| Perplexity / DeepSeek / Grok / Copilot | `perplexity.ai`, `www.perplexity.ai`, `chat.deepseek.com`, `grok.com`, `copilot.microsoft.com` | Tiered semantic message selectors, chat class selectors, prose fallbacks | Generic visible composer selectors |
+| Generic HTTP(S) | Any other HTTP(S) host | Tiered semantic message selectors, chat class selectors, prose fallbacks (`web` trust) | Generic visible composer selectors |
 
 ## Capture contract
 
-Capture runs after the user clicks Capture. The worker resolves provider from the last-focused active tab's exact HTTPS hostname, then injects one isolated function. Named adapters require the reviewed provider host allowlist. It queries provider-local selectors, excludes elements without client rectangles or with hidden visibility, removes nested duplicate nodes, deduplicates identical visible text, joins whole messages, and rejects empty or over-1-MiB results. Restricted pages never reuse a stale cached tab.
+Capture runs after the user clicks Capture. The worker resolves the provider from the active tab's exact HTTPS hostname (`agent` trust for known HTTPS AI assistants, `web` trust for generic HTTP(S) pages), then injects one self-contained isolated function. It evaluates tiered selector groups in priority order (stopping at the first tier that yields visible non-empty nodes), excludes elements without client rectangles or with hidden visibility, removes nested duplicate nodes, sorts surviving nodes chronologically by DOM document order (`compareDocumentPosition`), deduplicates identical visible text, joins whole messages, and rejects empty or over-1-MiB results. Restricted pages never reuse a stale cached tab.
 
 The helper does not access cookies, storage, network traffic, JavaScript framework state, form values outside the named composer, hidden messages, account identifiers, or prior tabs.
 
@@ -20,9 +22,9 @@ Insertion is available only after an encrypted save, exact outbound preview, fin
 
 The injected function:
 
-1. Rechecks the exact provider host.
-2. Finds visible, enabled candidates from that provider's narrow selector list.
-3. Requires exactly one unique composer.
+1. Resolves the active provider tier (provider-specific composer selectors first for known hosts, falling back to generic composer selectors only if none match).
+2. Finds visible, enabled, non-readonly (`aria-disabled !== "true"`) candidates.
+3. Requires exactly one unique composer (failing closed with an ambiguity error if multiple match).
 4. Sets the reviewed string.
 5. Emits one bubbling `input` and one `change` event.
 6. Returns inserted character count and `submitted: false`.

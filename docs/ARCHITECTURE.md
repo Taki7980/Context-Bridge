@@ -42,7 +42,7 @@ Policies remain in `shared/policies.ts` and are appended only during rendering. 
 
 ## Crypto design
 
-The first vault setup creates a random 128-bit PBKDF2 salt and derives a 256-bit AES-GCM key with PBKDF2-HMAC-SHA-256 at 310,000 iterations. Every envelope uses a fresh random 96-bit IV and authenticates version, record ID, KDF parameters, cipher metadata, creation time, and expiry as AAD. The passphrase is never persisted. Optional browser-session remembering stores only the derived key in `chrome.storage.session`, restricted to trusted extension contexts.
+The first vault setup creates a random 128-bit PBKDF2 salt and derives a 256-bit AES-GCM key with PBKDF2-HMAC-SHA-256 at 600,000 iterations. Every envelope uses a fresh random 96-bit IV and authenticates version, record ID, KDF parameters, cipher metadata, creation time, and expiry as AAD. The passphrase is never persisted. Optional browser-session remembering stores only the derived key in `chrome.storage.session`, restricted to trusted extension contexts.
 
 Each encrypted pack record contains the current pack, up to 20 revisions, and opaque user-defined destination markers. Atomic save writes a pending envelope before the final key. Passphrase change prepares a complete re-encryption set and restores the snapshot if persistence fails.
 

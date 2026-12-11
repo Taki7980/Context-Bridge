@@ -29,7 +29,7 @@ Include the affected version, core or bridge mode, platform, expected boundary, 
 - No dynamic execution, remote scripts, extension host permissions, or core network client.
 - Secret blocking and warning acknowledgement at save and each outbound boundary.
 - User/agent/web provenance with fenced untrusted evidence.
-- AES-GCM authentication with fresh 96-bit IVs and metadata AAD; PBKDF2-SHA-256 at 310,000 iterations by default.
+- AES-GCM authentication with fresh 96-bit IVs and metadata AAD; PBKDF2-SHA-256 at 600,000 iterations by default.
 - Trusted-context-only Chrome local/session storage; no passphrase persistence.
 - Expiry, lock, revocation, encrypted backup, atomic save, and corruption preservation.
 - Exact provider domains, visible nodes, one-composer requirement, input/change only, and no auto-submit.

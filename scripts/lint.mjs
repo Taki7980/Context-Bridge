@@ -3,7 +3,7 @@ import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
 const files = await walk(root);
-const sourceFiles = files.filter((file) => /\.(?:ts|mjs|html)$/.test(file) && !file.includes("node_modules") && !file.includes("/dist/") && !file.includes("/release/"));
+const sourceFiles = files.filter((file) => /\.(?:ts|mjs|html)$/.test(file));
 const failures = [];
 
 for (const file of sourceFiles) {

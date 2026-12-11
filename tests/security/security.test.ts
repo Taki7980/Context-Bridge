@@ -137,3 +137,46 @@ test("audit events are content-free and strict", async () => {
     promptText: "must never be logged",
   } as never));
 });
+
+test("overlapping critical and warning findings are fully redacted without leaking secret bytes", () => {
+  const jwt = "eyJmYWtlIjoxfQ.eyJub3RyZWFsIjoyfQ.ZmFrZXNpZ25hdHVyZQ";
+  const openaiKey = "sk-proj-FAKEONLYNOTREAL123456789012345";
+  const header = "Authorization: Bearer " + jwt;
+  const envLine = "OPENAI_API_KEY=" + openaiKey;
+  const keyBlock = "-----BEGIN PRIVATE KEY-----\n" + openaiKey + "\nsynthetic@example.test\n-----END PRIVATE KEY-----";
+
+  for (const severities of [["critical"], ["critical", "warning"]] as const) {
+    const redactedHeader = redactFindings(header, scanText(header, { trust: "agent" }), severities);
+    assert.equal(redactedHeader.includes(jwt), false);
+    assert.equal(redactedHeader.includes("Bearer"), false);
+    assert.match(redactedHeader, /^\[REDACTED:/);
+
+    const redactedEnv = redactFindings(envLine, scanText(envLine, { trust: "agent" }), severities);
+    assert.equal(redactedEnv.includes(openaiKey), false);
+    assert.equal(redactedEnv.includes("OPENAI_API_KEY"), false);
+    assert.match(redactedEnv, /^\[REDACTED:/);
+
+    const redactedBlock = redactFindings(keyBlock, scanText(keyBlock, { trust: "agent" }), severities);
+    assert.equal(redactedBlock.includes(openaiKey), false);
+    assert.equal(redactedBlock.includes("BEGIN PRIVATE KEY"), false);
+    assert.equal(redactedBlock.includes("END PRIVATE KEY"), false);
+    assert.equal(redactedBlock.includes("synthetic@example.test"), false);
+    assert.equal(redactedBlock, "[REDACTED:PRIVATE-KEY]");
+  }
+});
+
+test("extended secret rules detect PGP private key blocks, X-API-Key, restricted Stripe keys, and API_KEY env vars", () => {
+  const extendedSecrets = [
+    "-----BEGIN PGP PRIVATE KEY BLOCK-----\nFAKEONLYNOTREAL1234567890\n-----END PGP PRIVATE KEY BLOCK-----",
+    "X-API-Key: FAKEONLY_API_KEY_VALUE_12345",
+    "rk_test_FAKEONLYNOTREAL123456789012345",
+    ["rk", "live", "FAKEONLYNOTREAL123456789012345"].join("_"),
+    "OPENAI_API_KEY=FAKE_ONLY_NOT_REAL_VALUE",
+  ];
+  for (const value of extendedSecrets) {
+    const findings = scanText(value, { trust: "agent" });
+    assert.equal(hasCriticalFindings(findings), true, value);
+    const redacted = redactFindings(value, findings, ["critical"]);
+    assert.equal(redacted.includes("FAKE"), false);
+  }
+});

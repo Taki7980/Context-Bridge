@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decryptJson, deriveVaultKey, encryptJson, randomKdf } from "../../shared/crypto.ts";
+import { DEFAULT_KDF_ITERATIONS, decryptJson, deriveVaultKey, encryptJson, randomKdf } from "../../shared/crypto.ts";
 import { cloneAsRevision } from "../../shared/compact.ts";
 import { MemoryStore, Vault } from "../../shared/vault.ts";
 import { makePack } from "../helpers.ts";
@@ -98,4 +98,55 @@ test("backup import validates record keys, replaces atomically, and requires the
   await assert.rejects(() => target.unlock("synthetic replaced vault phrase", false));
   await target.unlock("synthetic backup source phrase", false);
   assert.equal((await target.getPack(pack.id)).title, "Encrypted backup fixture");
+});
+
+test("default KDF iterations follow OWASP 600k recommendation", () => {
+  assert.equal(DEFAULT_KDF_ITERATIONS, 600_000);
+});
+
+test("restoreSession and enforceInactivity(false) enforce auto-lock without refreshing idle timestamp", async () => {
+  const local = new MemoryStore();
+  const session = new MemoryStore();
+  const vault = new Vault(local, session);
+  await vault.setup("synthetic inactivity phrase", true, 100_000);
+  await vault.saveSettings({ autoLockMinutes: 5, defaultExpiryDays: 30, contextBudget: 48_000, theme: "system", blockedPatterns: [] });
+
+  const recentActivity = Date.now() - 60_000;
+  await session.set({ "cb:last-activity": recentActivity });
+  assert.equal(await vault.enforceInactivity(false), false);
+  assert.equal(await session.get("cb:last-activity"), recentActivity);
+
+  const restoredVault = new Vault(local, session);
+  assert.equal(await restoredVault.restoreSession(), true);
+  assert.equal(await session.get("cb:last-activity"), recentActivity);
+
+  const expiredActivity = Date.now() - 6 * 60_000;
+  await session.set({ "cb:last-activity": expiredActivity });
+  assert.equal(await restoredVault.enforceInactivity(false), true);
+  assert.equal((await restoredVault.status()).unlocked, false);
+
+  await restoredVault.unlock("synthetic inactivity phrase", true);
+  await session.set({ "cb:last-activity": expiredActivity });
+  const coldRestartVault = new Vault(local, session);
+  assert.equal(await coldRestartVault.restoreSession(), false);
+  assert.equal((await coldRestartVault.status()).unlocked, false);
+  assert.equal(await session.get("cb:session-key"), undefined);
+});
+
+test("exportBackup excludes pending and non-vault keys so backup cleanly imports", async () => {
+  const local = new MemoryStore();
+  const vault = new Vault(local, new MemoryStore());
+  await vault.setup("synthetic backup clean phrase", false, 100_000);
+  const pack = await makePack({ title: "Clean backup export" });
+  await vault.savePack(pack);
+  await local.set({ ["cb:pack:" + pack.id + ":pending"]: { stale: true }, "unrelated-key": "ignore-me" });
+
+  const backup = await vault.exportBackup();
+  const parsed = JSON.parse(backup) as { records: Record<string, unknown> };
+  assert.equal(Object.keys(parsed.records).some((key) => key.endsWith(":pending") || key === "unrelated-key"), false);
+
+  const restored = new Vault(new MemoryStore(), new MemoryStore());
+  await restored.importBackup(backup);
+  await restored.unlock("synthetic backup clean phrase", false);
+  assert.equal((await restored.getPack(pack.id)).title, "Clean backup export");
 });

@@ -126,7 +126,13 @@ export class PostgresActiveContextStore extends EncryptedStore implements Active
       [subject],
     );
     const row = result.rows[0];
-    return row ? this.decrypt(subject, row.encrypted_payload) : undefined;
+    if (!row) return undefined;
+    const payload = this.decrypt(subject, row.encrypted_payload);
+    if (Date.parse(payload.expiresAt) <= Date.now()) {
+      await this.revoke(subject);
+      return undefined;
+    }
+    return payload;
   }
 
   async revoke(subject: string): Promise<void> {

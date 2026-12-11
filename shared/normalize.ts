@@ -6,12 +6,12 @@ export interface ProtectedSpan {
 }
 
 const protectedPatterns: Array<{ kind: ProtectedSpan["kind"]; pattern: RegExp }> = [
-  { kind: "code", pattern: /\x60{3}[^\n]*\n[\s\S]*?\x60{3}/g },
+  { kind: "code", pattern: /(\x60{3,}|~{3,})[^\n]*\n[\s\S]*?\1/g },
   { kind: "code", pattern: /\x60[^\x60\n]+\x60/g },
   { kind: "url", pattern: /https?:\/\/[^\s<>"')\]]+/g },
   { kind: "path", pattern: /(?:\b[A-Za-z]:\\(?:[^\s<>:"|?*]+\\)*[^\s<>:"|?*]*|\/(?:[A-Za-z0-9._~-]+\/)+[A-Za-z0-9._~-]+)/g },
-  { kind: "identifier", pattern: /\b(?:[a-f0-9]{7,40}|#[0-9]+|PR\s*#?\d+|v?\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.-]+)?)\b/gi },
-  { kind: "command", pattern: /^(?:\$\s+|npm |pnpm |yarn |git |docker |kubectl |curl )[^\n]+$/gm },
+  { kind: "identifier", pattern: /\b(?:(?=[a-f0-9]*\d)[a-f0-9]{7,40}|#[0-9]+|PR\s*#?\d+|v?\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.-]+)?)\b/gi },
+  { kind: "command", pattern: /^(?:\$\s+|npm |pnpm |yarn |npx |node |python3? |pytest |cargo |go |make |gh |uv |git |docker |kubectl |curl )[^\n]+$/gm },
   { kind: "error", pattern: /^(?:Error|TypeError|ReferenceError|SyntaxError|RangeError|npm ERR!|fatal:|Traceback)[^\n]*(?:\n\s+at [^\n]+)*/gm },
 ];
 

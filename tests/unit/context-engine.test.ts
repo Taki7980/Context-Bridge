@@ -144,3 +144,58 @@ test("all policy profiles render separately and token estimates remain approxima
   }
   assert.equal(approximateTokens("12345"), 2);
 });
+
+test("compactor supports bold headings, aliases, blank-line lists, and preserves second goals and prose", async () => {
+  const source = [
+    "**Goal:** First primary goal",
+    "",
+    "### **Constraints**",
+    "",
+    "- Keep tests passing",
+    "- Never click Send",
+    "",
+    "**Next steps**:",
+    "",
+    "1. Run npm test",
+    "",
+    "Open questions:",
+    "- Confirm timeout budget",
+    "",
+    "Goal: Secondary objective worth keeping",
+    "",
+    "Done with the migration, now testing the service worker.",
+    "",
+    "Question about auth retries in the edge proxy.",
+  ].join("\n");
+  const pack = await compactText(source, { provider: "unit", trust: "agent" });
+  assert.equal(pack.goal, "First primary goal");
+  assert.deepEqual(pack.constraints, ["Keep tests passing", "Never click Send"]);
+  assert.deepEqual(pack.nextActions, ["Run npm test"]);
+  assert.deepEqual(pack.unresolved, ["Confirm timeout budget"]);
+  assert.equal(pack.completed.length, 0);
+  assert.ok(pack.evidence.some((item) => item.text.includes("Secondary objective worth keeping")));
+  assert.ok(pack.evidence.some((item) => item.text.includes("Done with the migration")));
+  assert.ok(pack.evidence.some((item) => item.text.includes("Question about auth retries")));
+});
+
+test("normalization protects 4-backtick fences, tilde fences, expanded commands, and skips letter-only hex words", () => {
+  const quad = String.fromCharCode(96).repeat(4);
+  const tilde = "~".repeat(3);
+  const innerTicks = quad + "md\n" + ticks + "ts\nconst a = 1;\n" + ticks + "\n" + quad;
+  const tildeBlock = tilde + "sh\npytest -q\n" + tilde;
+  const text = [
+    innerTicks,
+    tildeBlock,
+    "The defaced and acceded labels are plain English.",
+    "Commit a584a738 fixed it.",
+    "cargo test --workspace",
+    "npx tsc --noEmit",
+  ].join("\n\n");
+  const spans = findProtectedSpans(text);
+  assert.ok(spans.some((span) => span.kind === "code" && span.value === innerTicks));
+  assert.ok(spans.some((span) => span.kind === "code" && span.value === tildeBlock));
+  assert.ok(spans.some((span) => span.kind === "identifier" && span.value === "a584a738"));
+  assert.equal(spans.some((span) => span.kind === "identifier" && (span.value === "defaced" || span.value === "acceded")), false);
+  assert.ok(spans.some((span) => span.kind === "command" && span.value === "cargo test --workspace"));
+  assert.ok(spans.some((span) => span.kind === "command" && span.value === "npx tsc --noEmit"));
+});

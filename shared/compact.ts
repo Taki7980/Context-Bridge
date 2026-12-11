@@ -10,31 +10,85 @@ export interface CompactOptions {
   now?: number;
 }
 
-const filler = /^(?:hi|hello|hey|thanks|thank you|hope this helps|let me know if you need anything else)[.!\s]*$/i;
-const heading = /^(?:#{1,4}\s*)?(goal|task|facts?|constraints?|decisions?|completed|done|next actions?|blockers?|unresolved|questions?)\s*:?\s*(.*)$/i;
+type StructuredTarget = keyof Pick<ContextPack, "facts" | "constraints" | "decisions" | "completed" | "nextActions" | "blockers" | "unresolved"> | "goal";
 
-const fieldMap: Record<string, keyof Pick<ContextPack, "facts" | "constraints" | "decisions" | "completed" | "nextActions" | "blockers" | "unresolved"> | "goal"> = {
+const filler = /^(?:hi|hello|hey|thanks|thank you|hope this helps|let me know if you need anything else)[.!\s]*$/i;
+
+const fieldMap: Record<string, StructuredTarget> = {
   goal: "goal",
+  objective: "goal",
   task: "goal",
   fact: "facts",
   facts: "facts",
   constraint: "constraints",
   constraints: "constraints",
+  requirement: "constraints",
+  requirements: "constraints",
   decision: "decisions",
   decisions: "decisions",
   completed: "completed",
   done: "completed",
   "next action": "nextActions",
   "next actions": "nextActions",
+  "next step": "nextActions",
+  "next steps": "nextActions",
+  "action item": "nextActions",
+  "action items": "nextActions",
   blocker: "blockers",
   blockers: "blockers",
   unresolved: "unresolved",
   question: "unresolved",
   questions: "unresolved",
+  "open question": "unresolved",
+  "open questions": "unresolved",
 };
 
+const headingLabels = Object.keys(fieldMap).sort((a, b) => b.length - a.length).join("|");
+const headingLabelPattern = new RegExp(`^(${headingLabels})(?=$|[\\s:])\\s*(:)?\\s*(.*)$`, "i");
+const listItemLinePattern = /^\s*(?:[-*+] |\d+[.)]\s*)/;
+
+function parseHeading(line: string): { target: StructuredTarget; rest: string } | undefined {
+  const trimmed = line.trim();
+  const hashMatch = trimmed.match(/^(#{1,4})\s*(.*)$/);
+  const hasHash = Boolean(hashMatch);
+  const afterHash = (hashMatch ? (hashMatch[2] ?? "") : trimmed).trim();
+  if (!afterHash) return undefined;
+
+  let hasBold = false;
+  let hasColon = false;
+  let candidate = afterHash;
+  let trailing = "";
+
+  const boldMatch = afterHash.match(/^(?:\*\*([^*]+)\*\*|__([^_]+)__)(.*)$/);
+  if (boldMatch) {
+    hasBold = true;
+    candidate = (boldMatch[1] ?? boldMatch[2] ?? "").trim();
+    trailing = (boldMatch[3] ?? "").trim();
+  }
+
+  const labelMatch = candidate.match(headingLabelPattern);
+  if (!labelMatch) return undefined;
+  const label = labelMatch[1]?.toLocaleLowerCase() ?? "";
+  const target = fieldMap[label];
+  if (!target) return undefined;
+
+  if (labelMatch[2]) hasColon = true;
+  let rest = (labelMatch[3] ?? "").trim();
+  if (trailing) {
+    if (!hasColon && !rest && trailing.startsWith(":")) {
+      hasColon = true;
+      rest = trailing.slice(1).trim();
+    } else {
+      rest = [rest, trailing].filter(Boolean).join(" ");
+    }
+  }
+
+  if (!hasHash && !hasBold && !hasColon && rest !== "") return undefined;
+  return { target, rest };
+}
+
 function cleanItems(text: string): string[] {
-  return text.split("\n").map((line) => line.replace(/^\s*(?:[-*+] |\d+[.)]\s*)/, "").trim()).filter(Boolean);
+  return text.split("\n").map((line) => line.replace(listItemLinePattern, "").trim()).filter(Boolean);
 }
 
 function artifactType(kind: ReturnType<typeof findProtectedSpans>[number]["kind"]): ArtifactType {
@@ -93,24 +147,51 @@ export async function compactText(input: string, options: CompactOptions): Promi
   const paragraphs = deduplicateParagraphs(normalized);
   const evidenceBudget = Math.max(2_000, Math.min(options.evidenceBudget ?? 32_000, LIMITS.evidence));
   let usedEvidence = 0;
+  let pendingTarget: StructuredTarget | undefined;
+
+  const applyItems = (target: StructuredTarget, items: string[], rawParagraph: string): void => {
+    if (target === "goal") {
+      const candidate = items.join("\n").slice(0, LIMITS.shortField);
+      if (!pack.goal) {
+        pack.goal = candidate;
+      } else if (candidate && candidate !== pack.goal && usedEvidence + rawParagraph.length <= evidenceBudget) {
+        pack.evidence.push({ id: uuid(), sourceId, text: rawParagraph });
+        usedEvidence += rawParagraph.length;
+      }
+      return;
+    }
+    const array = pack[target] as string[];
+    for (const item of items) {
+      if (!array.includes(item) && array.length < LIMITS.arrayItems) array.push(item.slice(0, LIMITS.listItem));
+    }
+  };
+
   for (const paragraph of paragraphs) {
     if (filler.test(paragraph)) continue;
     const lines = paragraph.split("\n");
-    const match = lines[0]?.match(heading);
-    if (match) {
-      const label = match[1]?.toLocaleLowerCase() ?? "";
-      const target = fieldMap[label];
-      const body = [match[2] ?? "", ...lines.slice(1)].join("\n");
+    const parsedHeading = lines[0] ? parseHeading(lines[0]) : undefined;
+    if (parsedHeading) {
+      pendingTarget = undefined;
+      const body = [parsedHeading.rest, ...lines.slice(1)].join("\n");
       const items = cleanItems(body);
-      if (target === "goal") {
-        if (!pack.goal && items.length > 0) pack.goal = items.join("\n").slice(0, LIMITS.shortField);
-      } else if (target) {
-        const array = pack[target] as string[];
-        for (const item of items) {
-          if (!array.includes(item) && array.length < LIMITS.arrayItems) array.push(item.slice(0, LIMITS.listItem));
+      if (items.length === 0) {
+        pendingTarget = parsedHeading.target;
+        continue;
+      }
+      applyItems(parsedHeading.target, items, paragraph);
+      continue;
+    }
+    if (pendingTarget) {
+      const target = pendingTarget;
+      pendingTarget = undefined;
+      const allListItems = lines.every((line) => !line.trim() || listItemLinePattern.test(line));
+      if (allListItems) {
+        const items = cleanItems(paragraph);
+        if (items.length > 0) {
+          applyItems(target, items, paragraph);
+          continue;
         }
       }
-      continue;
     }
     const quoted = lines.every((line) => line.trimStart().startsWith(">"));
     const unquoted = paragraph.replace(/^\s*>\s?/gm, "").trim();

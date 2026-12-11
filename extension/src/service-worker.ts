@@ -18,14 +18,14 @@ let cachedWebTab: { id: number; url: string } | undefined;
 chrome.tabs.onActivated.addListener(async (info) => {
   try {
     const tab = await chrome.tabs.get(info.tabId);
-    if (tab.url && /^https?:/.test(tab.url)) cachedWebTab = { id: tab.id!, url: tab.url };
+    if (tab.id !== undefined && tab.url && /^https?:/.test(tab.url)) cachedWebTab = { id: tab.id, url: tab.url };
     chrome.runtime.sendMessage({ type: "ACTIVE_TAB_CHANGED" }).catch(() => {});
   } catch { /* tab closed immediately */ }
 });
 
 chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
-  if (tab.active && changeInfo.url && /^https?:/.test(changeInfo.url)) {
-    cachedWebTab = { id: tab.id!, url: changeInfo.url };
+  if (tab.active && tab.id !== undefined && changeInfo.url && /^https?:/.test(changeInfo.url)) {
+    cachedWebTab = { id: tab.id, url: changeInfo.url };
   }
   if (tab.active && changeInfo.url) {
     chrome.runtime.sendMessage({ type: "ACTIVE_TAB_CHANGED" }).catch(() => {});
@@ -33,12 +33,12 @@ chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
 });
 
 async function initialize(): Promise<void> {
-  await Promise.all([
+  await Promise.allSettled([
     chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" }),
     chrome.storage.session.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" }),
   ]);
-  await vault.restoreSession();
-  await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+  await vault.restoreSession().catch(() => false);
+  await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => undefined);
 }
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -64,8 +64,11 @@ async function handleMessage(raw: unknown, sender: chrome.runtime.MessageSender)
   validateSender(sender);
   assertSafeObject(raw);
   const request = requestSchema.parse(raw);
-  if (!["STATUS", "SETUP_VAULT", "UNLOCK", "IMPORT_BACKUP", "DETECT_PROVIDER"].includes(request.type)) {
-    const locked = await vault.enforceInactivity();
+  if (request.type === "STATUS") {
+    const locked = await vault.enforceInactivity(false);
+    if (locked) await revokeNative().catch(() => undefined);
+  } else if (!["SETUP_VAULT", "UNLOCK", "IMPORT_BACKUP", "DETECT_PROVIDER"].includes(request.type)) {
+    const locked = await vault.enforceInactivity(true);
     if (locked) await revokeNative().catch(() => undefined);
   }
   const data = await route(request);
@@ -179,14 +182,18 @@ async function getActiveWebTab(): Promise<chrome.tabs.Tab> {
 
 async function readActivePageUrl(tab: chrome.tabs.Tab): Promise<string> {
   if (!tab.id) throw new Error("Cannot access active tab");
-  if (tab.url && /^https?:/.test(tab.url)) return tab.url;
+  if (tab.url) {
+    const parsed = new URL(tab.url);
+    if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Chrome and restricted pages cannot be accessed");
+    return tab.url;
+  }
   const results = await chrome.scripting.executeScript({
     target: { tabId: tab.id },
     world: "ISOLATED",
     func: () => location.href,
   });
   const url = results[0]?.result;
-  if (typeof url !== "string" || !/^https?:/.test(url)) throw new Error("Open a provider conversation and try again.");
+  if (typeof url !== "string" || !/^https?:/.test(url)) throw new Error("Open an HTTP(S) web page and try again.");
   return url;
 }
 
@@ -205,7 +212,8 @@ async function detectProvider(): Promise<{ provider: string; providerName: strin
 async function captureSelection(): Promise<{ text: string; title: string; url: string; capturedAt: string; trust: "web" }> {
   const tab = await getActiveWebTab();
   if (!tab.id) throw new Error("Cannot access tab");
-  const url = new URL(tab.url!);
+  const pageUrl = await readActivePageUrl(tab);
+  const url = new URL(pageUrl);
   if (!["http:", "https:"].includes(url.protocol)) throw new Error("Chrome and other restricted pages cannot be captured");
   const captureResults = await chrome.scripting.executeScript({
     target: { tabId: tab.id },
@@ -275,7 +283,10 @@ async function insertReviewed(request: Extract<ExtensionRequest, { type: "INSERT
   if (pack.revision !== request.revision) throw new Error("Pack revision changed; create a new preview");
   const tab = await getActiveWebTab();
   if (!tab.id) throw new Error("Cannot access tab");
-  const providerEntry = resolveProvider(tab.url!);
+  const pageUrl = await readActivePageUrl(tab);
+  const url = new URL(pageUrl);
+  if (!["http:", "https:"].includes(url.protocol)) throw new Error("Chrome and restricted pages cannot receive insertions");
+  const providerEntry = resolveProvider(pageUrl);
   const insertionResults = await chrome.scripting.executeScript({
     target: { tabId: tab.id },
     world: "ISOLATED",
@@ -307,10 +318,13 @@ async function revokeNative(): Promise<unknown> {
  * the downloaded file → "Run with PowerShell" — no terminal, no Node.js.
  */
 async function generateMcpSetup(): Promise<{ script: string; filename: string }> {
-  const extensionId = chrome.runtime.id;
   const manifest = chrome.runtime.getManifest();
+  const manifestPermissions = manifest.permissions ?? [];
+  if (!manifestPermissions.includes("nativeMessaging")) {
+    throw new Error("Local MCP requires the separate bridge-enabled extension build (dist/extension-bridge)");
+  }
+  const extensionId = chrome.runtime.id;
   const nativeHostName = "com.contextbridge.local";
-  const appdata = "%LOCALAPPDATA%";
 
   // This PowerShell script is entirely self-contained — it creates the
   // native host wrapper, the native manifest JSON, and registers it in
@@ -366,29 +380,39 @@ async function generateMcpSetup(): Promise<{ script: string; filename: string }>
   return { script, filename: "setup-context-bridge-mcp.ps1" };
 }
 
-/** Inlines a minimal native host stub directly into the PowerShell script. */
+/** Inlines a minimal native host script directly into the PowerShell setup script. */
 function generateNativeHostScript(): string {
   return `// Context Bridge Native Host — minimal MCP bridge
 // Reads from stdin (Chrome native messaging protocol) and responds.
-// Stores active context at %LOCALAPPDATA%/ContextBridge/active-context.json
+// Stores active context at %APPDATA%/ContextBridge/active-context.json
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile, chmod } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-const stateDir = path.join(process.env.LOCALAPPDATA ?? os.homedir(), 'ContextBridge');
+const stateDir = process.env.CONTEXT_BRIDGE_STATE_DIR
+  ? path.resolve(process.env.CONTEXT_BRIDGE_STATE_DIR)
+  : path.join(process.env.APPDATA ?? os.homedir(), 'ContextBridge');
 const stateFile = path.join(stateDir, 'active-context.json');
 const keyFile = path.join(stateDir, 'bridge.key');
 
 async function ensureKey() {
-  await mkdir(stateDir, { recursive: true });
+  await mkdir(stateDir, { recursive: true, mode: 0o700 });
   try {
     const k = Buffer.from((await readFile(keyFile, 'utf8')).trim(), 'base64');
     if (k.byteLength === 32) return k;
   } catch {}
   const k = randomBytes(32);
-  await writeFile(keyFile, k.toString('base64'), { encoding: 'utf8', flag: 'wx' });
-  return k;
+  try {
+    await writeFile(keyFile, k.toString('base64'), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    return k;
+  } catch (err) {
+    if (err?.code === 'EEXIST') {
+      const existing = Buffer.from((await readFile(keyFile, 'utf8')).trim(), 'base64');
+      if (existing.byteLength === 32) return existing;
+    }
+    throw err;
+  }
 }
 
 let buf = Buffer.alloc(0);
@@ -406,21 +430,51 @@ async function drain() {
     const rid = msg.requestId ?? crypto.randomUUID();
     try {
       if (msg.type === 'activate') {
+        const p = msg.payload;
+        if (!p || typeof p !== 'object' || Array.isArray(p) || !p.pack || typeof p.pack !== 'object') {
+          throw new Error('Invalid activation payload');
+        }
+        if (typeof p.rendered !== 'string' || p.rendered.length === 0 || p.rendered.length > 250_000) {
+          throw new Error('Invalid rendered payload');
+        }
+        const exp = Date.parse(p.expiresAt);
+        if (!Number.isFinite(exp) || exp <= Date.now() || exp > Date.now() + 60 * 60_000) {
+          throw new Error('Activation expiry must be within the next 60 minutes');
+        }
         const key = await ensureKey();
         const iv = randomBytes(12);
         const c = createCipheriv('aes-256-gcm', key, iv);
         c.setAAD(Buffer.from('context-bridge-active-v1', 'utf8'));
-        const ct = Buffer.concat([c.update(JSON.stringify(msg.payload), 'utf8'), c.final()]);
+        const ct = Buffer.concat([c.update(JSON.stringify(p), 'utf8'), c.final()]);
         const env = { version: 1, algorithm: 'aes-256-gcm', iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), ciphertext: ct.toString('base64'), writtenAt: new Date().toISOString() };
         const tmp = stateFile + '.pending-' + process.pid;
-        await writeFile(tmp, JSON.stringify(env), { encoding: 'utf8', flag: 'w' });
+        await writeFile(tmp, JSON.stringify(env), { encoding: 'utf8', mode: 0o600, flag: 'w' });
         await rename(tmp, stateFile);
-        send({ ok: true, requestId: rid, status: 'active', expiresAt: msg.payload?.expiresAt });
+        send({ ok: true, requestId: rid, status: 'active', expiresAt: p.expiresAt, revision: p.pack.revision });
       } else if (msg.type === 'revoke') {
         await rm(stateFile, { force: true });
         send({ ok: true, requestId: rid, status: 'revoked' });
+      } else if (msg.type === 'status') {
+        try {
+          const env = JSON.parse(await readFile(stateFile, 'utf8'));
+          const key = await ensureKey();
+          const d = createDecipheriv('aes-256-gcm', key, Buffer.from(env.iv, 'base64'));
+          d.setAAD(Buffer.from('context-bridge-active-v1', 'utf8'));
+          d.setAuthTag(Buffer.from(env.tag, 'base64'));
+          const payload = JSON.parse(Buffer.concat([d.update(Buffer.from(env.ciphertext, 'base64')), d.final()]).toString('utf8'));
+          const exp = Date.parse(payload?.expiresAt);
+          if (!Number.isFinite(exp) || exp <= Date.now()) {
+            await rm(stateFile, { force: true });
+            send({ ok: true, requestId: rid, status: 'inactive' });
+          } else {
+            send({ ok: true, requestId: rid, status: 'active', expiresAt: payload.expiresAt, revision: payload.pack?.revision });
+          }
+        } catch (err) {
+          if (err?.code === 'ENOENT') send({ ok: true, requestId: rid, status: 'inactive' });
+          else throw new Error('Local active-context state could not be authenticated');
+        }
       } else {
-        send({ ok: true, requestId: rid, status: 'ok' });
+        throw new Error('Unsupported native message type');
       }
     } catch (e) {
       send({ ok: false, requestId: rid, error: e?.message ?? 'error' });

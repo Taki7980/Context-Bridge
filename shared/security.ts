@@ -36,8 +36,9 @@ function rule(category: string, severity: FindingSeverity, pattern: RegExp, expl
 }
 
 const criticalRules: Rule[] = [
-  rule("private-key", "critical", /-----BEGIN (?:ENCRYPTED |OPENSSH |RSA |EC |DSA )?PRIVATE KEY-----[\s\S]{0,100000}?-----END (?:ENCRYPTED |OPENSSH |RSA |EC |DSA )?PRIVATE KEY-----/g, "A private-key block can grant account or server access."),
+  rule("private-key", "critical", /-----BEGIN (?:ENCRYPTED |OPENSSH |RSA |EC |DSA |PGP )?PRIVATE KEY(?: BLOCK)?-----[\s\S]{0,100000}?-----END (?:ENCRYPTED |OPENSSH |RSA |EC |DSA |PGP )?PRIVATE KEY(?: BLOCK)?-----/g, "A private-key block can grant account or server access."),
   rule("authorization-header", "critical", /\bAuthorization\s*:\s*(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,2048}/gi, "An authorization header contains reusable authentication material."),
+  rule("api-key-header", "critical", /\bX-API-Key\s*:\s*[A-Za-z0-9._~+/=-]{12,2048}/gi, "An API-key header contains reusable authentication material."),
   rule("jwt", "critical", /\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\b/g, "A JWT-like bearer token may authorize requests."),
   rule("openai-key", "critical", /\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}\b/g, "An OpenAI-style API key was detected."),
   rule("anthropic-key", "critical", /\bsk-ant-[A-Za-z0-9_-]{20,}\b/g, "An Anthropic-style API key was detected."),
@@ -47,10 +48,10 @@ const criticalRules: Rule[] = [
   rule("aws-secret-key", "critical", /\bAWS_SECRET_ACCESS_KEY\s*=\s*[^\s#]{20,}/gi, "An AWS secret access key was detected."),
   rule("google-api-key", "critical", /\bAIza[A-Za-z0-9_-]{30,}\b/g, "A Google API key was detected."),
   rule("slack-token", "critical", /\bxox[baprs]-[A-Za-z0-9-]{20,}\b/g, "A Slack token was detected."),
-  rule("stripe-secret", "critical", /\bsk_(?:live|test)_[A-Za-z0-9]{20,}\b/g, "A Stripe secret key was detected."),
+  rule("stripe-secret", "critical", /\b[sr]k_(?:live|test)_[A-Za-z0-9]{20,}\b/g, "A Stripe secret key was detected."),
   rule("npm-token", "critical", /\bnpm_[A-Za-z0-9]{30,}\b/g, "An npm access token was detected."),
   rule("database-url", "critical", /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis):\/\/[^\s:/@]+:[^\s/@]+@[^\s]+/gi, "A database URL contains embedded credentials."),
-  rule("secret-env", "critical", /\b[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|CREDENTIAL)[A-Z0-9_]*\s*=\s*["']?[^\s"'#]{6,}["']?/gi, "A secret-bearing environment variable was detected."),
+  rule("secret-env", "critical", /\b[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|CREDENTIAL|API_KEY|ACCESS_KEY|AUTH_KEY)[A-Z0-9_]*\s*=\s*["']?[^\s"'#]{6,}["']?/gi, "A secret-bearing environment variable was detected."),
   rule("oauth-secret", "critical", /\b(?:client_secret|refresh_token)\s*[:=]\s*["']?[A-Za-z0-9._~+\/-]{12,}["']?/gi, "OAuth credential material was detected."),
 ];
 
@@ -115,10 +116,12 @@ function addRuleMatches(text: string, ruleValue: Rule, findings: SecurityFinding
 
 function customPatternFindings(text: string, blockedPatterns: string[]): SecurityFinding[] {
   const findings: SecurityFinding[] = [];
+  const lowerText = text.toLocaleLowerCase();
   for (const rawPattern of blockedPatterns.slice(0, 50)) {
     const pattern = rawPattern.trim().slice(0, 200);
     if (!pattern) continue;
-    let start = text.toLocaleLowerCase().indexOf(pattern.toLocaleLowerCase());
+    const lowerPattern = pattern.toLocaleLowerCase();
+    let start = lowerText.indexOf(lowerPattern);
     while (start >= 0) {
       findings.push({
         id: "custom-pattern:" + start + ":" + pattern.length,
@@ -130,7 +133,7 @@ function customPatternFindings(text: string, blockedPatterns: string[]): Securit
         explanation: "This matches a private name, domain, or path configured by the user.",
         remediation: "Review, redact, or explicitly acknowledge this item.",
       });
-      start = text.toLocaleLowerCase().indexOf(pattern.toLocaleLowerCase(), start + pattern.length);
+      start = lowerText.indexOf(lowerPattern, start + pattern.length);
     }
   }
   return findings;
@@ -172,13 +175,29 @@ export function hasCriticalFindings(findings: readonly SecurityFinding[]): boole
 }
 
 export function redactFindings(text: string, findings: readonly SecurityFinding[], severities: readonly FindingSeverity[] = ["critical", "warning"]): string {
-  const chosen = findings.filter((finding) => severities.includes(finding.severity)).sort((a, b) => b.start - a.start);
-  let output = text;
-  let lastStart = Number.POSITIVE_INFINITY;
+  const chosen = findings
+    .filter((finding) => severities.includes(finding.severity) && finding.end > finding.start)
+    .sort((a, b) => a.start - b.start || b.end - a.end || severityRank(b.severity) - severityRank(a.severity));
+  if (chosen.length === 0) return text;
+  const merged: Array<{ start: number; end: number; category: string; severity: FindingSeverity }> = [];
   for (const finding of chosen) {
-    if (finding.end > lastStart) continue;
-    output = output.slice(0, finding.start) + "[REDACTED:" + finding.category.toUpperCase() + "]" + output.slice(finding.end);
-    lastStart = finding.start;
+    const current = merged.at(-1);
+    if (!current || finding.start >= current.end) {
+      merged.push({ start: finding.start, end: finding.end, category: finding.category, severity: finding.severity });
+      continue;
+    }
+    current.end = Math.max(current.end, finding.end);
+    if (severityRank(finding.severity) > severityRank(current.severity)) {
+      current.severity = finding.severity;
+      current.category = finding.category;
+    }
   }
+  let output = "";
+  let cursor = 0;
+  for (const span of merged) {
+    output += text.slice(cursor, span.start) + "[REDACTED:" + span.category.toUpperCase() + "]";
+    cursor = span.end;
+  }
+  output += text.slice(cursor);
   return output;
 }

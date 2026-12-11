@@ -123,7 +123,7 @@
           <div id="findingsList" class="findings-list" aria-live="polite"></div>
           <div id="noFindings" class="empty-state" hidden><span>✓</span><strong>No known secrets or sensitive patterns found</strong><small>Detection reduces risk but cannot guarantee every secret is found.</small></div>
           <div class="card review-source">
-            <div class="field-header"><strong>Reviewed source</strong><button id="redactCriticalButton" class="button danger subtle" type="button" hidden>Redact critical secrets</button></div>
+            <div class="field-header"><strong>Reviewed source</strong><div class="button-row"><button id="redactWarningsButton" class="button secondary compact-button" type="button" hidden>Redact warnings</button><button id="redactCriticalButton" class="button danger subtle compact-button" type="button" hidden>Redact critical secrets</button></div></div>
             <textarea id="reviewedSource" rows="9" spellcheck="false"></textarea>
           </div>
           <label id="sourceWarningAckRow" class="check-row warning-row" hidden><input id="sourceWarningAck" type="checkbox"><span><strong>I reviewed the sensitive-data warnings</strong><small>I understand this content may identify a person, company, repository, or device.</small></span></label>
@@ -154,6 +154,17 @@
             <div class="card field-card">
               <div class="field-header"><div><strong>Protected exact artifacts</strong><small>Code, paths, URLs, commands and errors are never paraphrased.</small></div><span id="artifactCount" class="count-badge">0</span></div>
               <div id="artifactList" class="artifact-list"></div>
+              <div id="addArtifactRow" class="add-artifact-row">
+                <select id="newArtifactType" aria-label="Artifact type">
+                  <option value="command">Command</option>
+                  <option value="file">File path</option>
+                  <option value="url">URL</option>
+                  <option value="error">Error</option>
+                  <option value="code">Code</option>
+                </select>
+                <input id="newArtifactValue" type="text" maxlength="16000" aria-label="New exact artifact" placeholder="Add exact path, command, URL, error, or snippet…">
+                <button id="addArtifactButton" class="button secondary compact-button" type="button">Add</button>
+              </div>
             </div>
             <label class="card field-card">Optional output policy<select id="policySelect"><option value="off">Off — add nothing</option><option value="lean">Lean — smallest correct solution</option><option value="ultra">Ponytail ultra — challenge speculative work</option><option value="caveman">Caveman ultra — terse output</option><option value="review">Review — findings before changes</option></select><small id="policyEstimate">No policy will be added.</small></label>
           </div>
@@ -169,7 +180,11 @@
           <div class="card preview-controls">
             <div class="segmented" role="group" aria-label="Output mode"><button id="fullModeButton" class="active" type="button">Full pack</button><button id="deltaModeButton" type="button">Delta</button></div>
             <div class="two-column">
-              <label>Destination label<input id="destinationLabel" type="text" maxlength="100" placeholder="e.g. Codex review"></label>
+              <div>
+                <label>Destination label<input id="destinationLabel" type="text" maxlength="100" list="destinationSuggestions" placeholder="e.g. Codex review"></label>
+                <datalist id="destinationSuggestions"></datalist>
+                <div id="destinationChips" class="destination-chips" hidden></div>
+              </div>
               <label>Format<select id="exportFormat"><option value="markdown">Readable Markdown</option><option value="json">Validated JSON</option></select></label>
             </div>
           </div>
@@ -224,7 +239,7 @@
               <strong>After running the setup script:</strong>
               <ol>
                 <li>Reload this extension in <code>chrome://extensions/</code></li>
-                <li>Add to <strong>Claude Desktop</strong> (<code>claude_desktop_config.json</code>):
+                <li>Point <strong>Claude Desktop</strong> or <strong>Cursor</strong> (<code>claude_desktop_config.json</code>) to the stdio MCP server (<code>dist/bridge/local/server.mjs</code>):
                   <pre id="claudeConfigSnippet" class="code-block"></pre>
                 </li>
                 <li>Restart Claude Desktop / Cursor and the <code>get_active_context</code> tool will appear.</li>

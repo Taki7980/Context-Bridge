@@ -150,6 +150,7 @@ textarea { line-height: 1.5; }
 .section-heading, .field-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .section-heading > div, .field-header > div { display: flex; align-items: center; gap: 9px; }
 .field-header > div { align-items: flex-start; flex-direction: column; gap: 3px; }
+.field-header > .button-row { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 8px; }
 .step-number { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 9px; background: var(--brand-soft); color: var(--brand); font-size: 10px; font-weight: 900; }
 .privacy-chip, .revision-badge, .count-badge { display: inline-flex; align-items: center; border: 1px solid color-mix(in srgb, var(--success) 25%, var(--line)); background: color-mix(in srgb, var(--success) 9%, var(--surface)); color: var(--success); border-radius: 999px; padding: 5px 9px; font-size: 9px; font-weight: 800; }
 .revision-control { width: 105px; font-size: 8px; color: var(--muted); }
@@ -374,4 +375,15 @@ button.action-card:active, .button:active, .mini-button:active { transform: tran
 .muted {
   color: var(--muted);
   font-size: .78rem;
+}
+.finding-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.finding-redact-button { flex: none; padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-solid); color: var(--text); font-size: 10px; font-weight: 600; }
+.finding-redact-button:hover { border-color: var(--brand); color: var(--brand); }
+.finding-overflow { display: block; text-align: center; padding: 6px; color: var(--muted); }
+.add-artifact-row { display: grid; grid-template-columns: 112px 1fr auto; gap: 6px; align-items: center; margin-top: 4px; }
+.destination-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.destination-chip { border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; background: var(--surface-soft); color: var(--text); font-size: 10px; font-weight: 600; }
+.destination-chip:hover { border-color: var(--brand); color: var(--brand); }
+@media (max-width: 420px) {
+  .add-artifact-row { grid-template-columns: 1fr; }
 }

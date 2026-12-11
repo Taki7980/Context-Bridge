@@ -20,7 +20,7 @@ An attacker with control of the unlocked browser profile, extension code, receiv
 | Plaintext at rest | Web Crypto AES-GCM; no plaintext fallback; storage inspection | Vault tests |
 | Ciphertext/metadata tampering | GCM authentication and AAD; strict canonical base64 | Wrong-key/modified-ciphertext tests |
 | IV reuse | Fresh random 96-bit IV per encryption | Uniqueness test |
-| Weak/recovered passphrase | 12-character minimum, strength guidance, PBKDF2-SHA-256 310k, no recovery/reset | Unit/manual checks; residual offline guessing risk documented |
+| Weak/recovered passphrase | 12-character minimum, strength guidance, PBKDF2-SHA-256 600k, no recovery/reset | Unit/manual checks; residual offline guessing risk documented |
 | Key persistence leak | Derived key only in trusted memory or opted-in trusted session storage; lock/timeout clear | Vault/session tests and manual restart |
 | Partial save destroys prior revision | Pending then final envelope; passphrase rollback; corruption preserved | Simulated persistence failure tests |
 | Malicious import/prototype pollution | Size before parse, safe-object recursion, strict schema/version/date/reference checks, draft preview | Adversarial JSON tests |

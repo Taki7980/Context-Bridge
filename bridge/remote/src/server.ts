@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { McpServer, createMcpHandler, type AuthInfo } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { z } from "zod";
+import { assertSafeObject } from "../../../shared/context-pack.ts";
 import { exportPublicJson } from "../../../shared/render.ts";
 import { hasCriticalFindings, scanText } from "../../../shared/security.ts";
 import { HttpError, RemoteAuthenticator, subjectFromAuth } from "./auth.ts";
@@ -99,7 +100,13 @@ server.headersTimeout = 10_000;
 server.keepAliveTimeout = 5_000;
 server.listen(config.port, config.host, () => log({ event: "server_started", result: "success", status: 200 }));
 
-const cleanupTimer = setInterval(() => void store.cleanup().catch(() => log({ event: "expiry_cleanup", result: "failed" })), 60_000);
+const cleanupTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [subject, entry] of rateLimits.entries()) {
+    if (entry.resetAt <= now) rateLimits.delete(subject);
+  }
+  void store.cleanup().catch(() => log({ event: "expiry_cleanup", result: "failed" }));
+}, 60_000);
 cleanupTimer.unref();
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -185,7 +192,9 @@ async function readJson(request: IncomingMessage, limit: number): Promise<unknow
     chunks.push(chunk);
   }
   try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+    const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+    assertSafeObject(parsed);
+    return parsed;
   } catch {
     throw new HttpError(400, "invalid_json");
   }
