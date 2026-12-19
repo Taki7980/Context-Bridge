@@ -162,17 +162,24 @@ test("side panel completes a reviewed local handoff at narrow width", async (con
     "",
     "<img src=x onerror=window.__contextBridgeXss=true>",
   ].join("\n");
+  assert.equal(await page.locator("#reviewSourceButton").isDisabled(), true);
+  assert.equal(await page.locator("[aria-current=page]").getAttribute("data-nav"), "captureView");
+  await page.setViewportSize({ width: 320, height: 700 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.setViewportSize({ width: 440, height: 900 });
   await page.getByLabel("Source material").fill(source);
   await page.getByLabel("Source trust").selectOption("agent");
   await page.locator("#draftTitle").fill("Payment status repair");
-  await page.getByRole("button", { name: "Scan and build Context Pack" }).click();
+  await page.getByRole("button", { name: "Scan for sensitive data" }).click();
 
   await page.getByText("Openai Key · critical").waitFor();
   assert.equal(await page.getByRole("button", { name: "Create draft pack" }).isDisabled(), true);
   assert.equal(await page.getByRole("button", { name: "Redact warnings" }).isVisible(), true);
+  assert.equal(await page.locator("#scanPill").getAttribute("data-status"), "blocked");
   await page.getByRole("button", { name: "Redact Email" }).click();
   assert.match(await page.locator("#reviewedSource").inputValue(), /\[REDACTED:EMAIL\]/);
   await page.getByRole("button", { name: "Redact critical secrets" }).click();
+  assert.equal(await page.locator("#scanPill").getAttribute("data-status"), "warning");
   await page.getByLabel(/I reviewed the sensitive-data warnings/).check();
   assert.equal(await page.getByRole("button", { name: "Create draft pack" }).isEnabled(), true);
   await page.getByRole("button", { name: "Create draft pack" }).click();
@@ -180,8 +187,12 @@ test("side panel completes a reviewed local handoff at narrow width", async (con
   await page.getByRole("heading", { name: "Shape the handoff" }).waitFor();
   assert.equal(await page.getByLabel("Goal").inputValue(), "Repair the payment-status handoff");
   await page.getByRole("button", { name: /Save and preview/ }).click();
-  await page.getByRole("heading", { name: "Review every character" }).waitFor();
-  const output = await page.locator("#outboundPreview").inputValue();
+  await page.getByRole("heading", { name: "Review before sharing" }).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "previewView");
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("back-button")), true);
+  const output = await page.getByLabel("Handoff preview").inputValue();
   assert.match(output, /# CONTEXT PACK/);
   assert.match(output, /\[REDACTED:OPENAI-KEY\]/);
   assert.doesNotMatch(output, /sk-proj-abcdefghijklmnopqrstuvwxyz/);

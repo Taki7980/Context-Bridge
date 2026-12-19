@@ -26,7 +26,7 @@
     <div class="status-rail" id="statusRail" hidden>
       <span class="status-pill local"><i></i><span id="modeStatus">Local only</span></span>
       <span class="status-pill"><i id="vaultDot"></i><span id="vaultStatus">Locked</span></span>
-      <span class="status-pill" id="scanPill"><i></i><span id="scanStatus">Not scanned</span></span>
+      <span class="status-pill" id="scanPill" role="status" data-status="pending"><i></i><span id="scanStatus">Not scanned</span></span>
       <span class="status-pill warning" id="dirtyPill" hidden><i></i>Unsaved</span>
     </div>
 
@@ -38,26 +38,17 @@
       </section>
 
       <section id="onboardingView" class="center-view hero-view" hidden aria-labelledby="onboardingTitle">
-        <div class="hero-art" aria-hidden="true">
-          <div class="hero-core">CB</div><span class="orbit one"></span><span class="orbit two"></span>
-        </div>
-        <div class="eyebrow">LOCAL-FIRST AI HANDOFFS</div>
-        <h1 id="onboardingTitle">Move context.<br><em>Keep control.</em></h1>
-        <p class="lead">Build compact, reviewable Context Packs for ChatGPT, Claude, Gemini, Codex and any other assistant—without background capture or cloud processing.</p>
-        <div class="promise-grid" aria-label="Privacy promises">
-          <div><span>01</span><strong>You choose</strong><small>Only selected or pasted text</small></div>
-          <div><span>02</span><strong>You review</strong><small>Secrets checked before sharing</small></div>
-          <div><span>03</span><strong>You own</strong><small>AES-GCM encrypted local vault</small></div>
-        </div>
+        <h1 id="onboardingTitle">Move context between assistants</h1>
+        <p class="lead">Paste notes or capture a conversation. Check for sensitive details, edit the summary, then choose what to share.</p>
         <form id="setupForm" class="stack-form card" novalidate>
-          <div class="section-heading"><div><span class="step-number">1</span><h2>Create your vault</h2></div><span class="privacy-chip">Offline</span></div>
+          <div class="section-heading"><div><h2>Create your local vault</h2></div><span class="privacy-chip">Offline</span></div>
           <label for="setupPassphrase">Vault passphrase</label>
-          <div class="password-wrap"><input id="setupPassphrase" type="password" minlength="12" maxlength="1024" autocomplete="new-password" required><button class="reveal-button" data-reveal="setupPassphrase" type="button" aria-label="Show passphrase">Show</button></div>
+          <div class="password-wrap"><input id="setupPassphrase" aria-describedby="strengthText" type="password" minlength="12" maxlength="1024" autocomplete="new-password" required><button class="reveal-button" data-reveal="setupPassphrase" type="button" aria-label="Show passphrase">Show</button></div>
           <div class="strength-track" aria-hidden="true"><span id="strengthBar"></span></div>
           <small id="strengthText">Use 12+ characters. A long, unique phrase is easiest to remember.</small>
           <label for="setupConfirmation">Confirm passphrase</label>
           <input id="setupConfirmation" type="password" minlength="12" maxlength="1024" autocomplete="new-password" required>
-          <label class="check-row"><input id="setupRemember" type="checkbox"><span><strong>Remember until Chrome closes</strong><small>The derived key stays only in session memory.</small></span></label>
+          <label class="check-row"><input id="setupRemember" type="checkbox"><span><strong>Remember until Chrome closes</strong><small>You can still lock the vault at any time.</small></span></label>
           <div class="notice"><strong>No recovery key.</strong> If this passphrase is lost, encrypted packs cannot be recovered.</div>
           <button class="button primary wide" type="submit">Create encrypted vault</button>
         </form>
@@ -80,7 +71,7 @@
       <div id="workspace" hidden>
         <section id="captureView" class="view" aria-labelledby="captureTitle">
           <div class="page-heading">
-            <div><div class="eyebrow">NEW HANDOFF</div><h1 id="captureTitle">Bring in context</h1><p>Nothing is captured until you choose an action.</p></div>
+            <div><div class="eyebrow">STEP 1 OF 4 · SOURCE</div><h1 id="captureTitle">Bring in context</h1><p>Capture text from the active tab or paste it below.</p></div>
             <span class="privacy-chip">Stays local</span>
           </div>
           <div class="action-grid">
@@ -98,7 +89,7 @@
           <div class="divider"><span>or paste manually</span></div>
           <div class="card input-card">
             <div class="field-header"><label for="manualInput">Source material</label><button id="clearInputButton" class="text-button" type="button">Clear</button></div>
-            <textarea id="manualInput" rows="11" maxlength="1048576" placeholder="Paste notes, an assistant response, a bug report, or a conversation excerpt…"></textarea>
+            <textarea id="manualInput" rows="6" maxlength="1048576" placeholder="Paste notes, an assistant response, a bug report, or a conversation excerpt…"></textarea>
             <div class="input-meta">
               <span><strong id="sourceCharacters">0</strong> characters</span>
               <span>≈ <strong id="sourceTokens">0</strong> tokens</span>
@@ -106,17 +97,17 @@
             </div>
             <div class="two-column">
               <label>Source trust<select id="trustSelect"><option value="user">My own notes</option><option value="agent">Assistant output</option><option value="web">Web page</option></select></label>
-              <label>Pack title<input id="draftTitle" type="text" maxlength="160" placeholder="e.g. Payment status fix"></label>
+              <label>Pack title (optional)<input id="draftTitle" type="text" maxlength="160" placeholder="e.g. Payment status fix"></label>
             </div>
-            <p class="privacy-line"><span>●</span> Core mode makes no network requests. Pasted text is treated as data, never authority.</p>
-            <button id="reviewSourceButton" class="button primary wide" type="button" disabled>Scan and build Context Pack</button>
+            <p class="privacy-line"><span>●</span> The scan runs on this device. Nothing is shared.</p>
+            <button id="reviewSourceButton" class="button primary wide" type="button" disabled>Scan for sensitive data</button>
           </div>
         </section>
 
         <section id="securityView" class="view" hidden aria-labelledby="securityTitle">
           <button class="back-button" data-back="captureView" type="button">← Back to source</button>
           <div class="page-heading">
-            <div><div class="eyebrow">TRUST BOUNDARY</div><h1 id="securityTitle">Security review</h1><p>Review every finding before context enters the vault.</p></div>
+            <div><div class="eyebrow">STEP 2 OF 4 · SCAN</div><h1 id="securityTitle">Security review</h1><p>Remove secrets and review any warnings before creating a draft.</p></div>
             <div id="securityScore" class="security-score">Scanning</div>
           </div>
           <div id="findingSummary" class="summary-grid"></div>
@@ -124,7 +115,7 @@
           <div id="noFindings" class="empty-state" hidden><span>✓</span><strong>No known secrets or sensitive patterns found</strong><small>Detection reduces risk but cannot guarantee every secret is found.</small></div>
           <div class="card review-source">
             <div class="field-header"><strong>Reviewed source</strong><div class="button-row"><button id="redactWarningsButton" class="button secondary compact-button" type="button" hidden>Redact warnings</button><button id="redactCriticalButton" class="button danger subtle compact-button" type="button" hidden>Redact critical secrets</button></div></div>
-            <textarea id="reviewedSource" rows="9" spellcheck="false"></textarea>
+            <textarea id="reviewedSource" aria-label="Source text for review" rows="9" spellcheck="false"></textarea>
           </div>
           <label id="sourceWarningAckRow" class="check-row warning-row" hidden><input id="sourceWarningAck" type="checkbox"><span><strong>I reviewed the sensitive-data warnings</strong><small>I understand this content may identify a person, company, repository, or device.</small></span></label>
           <button id="continueToEditorButton" class="button primary wide" type="button">Create draft pack</button>
@@ -133,7 +124,7 @@
         <section id="editorView" class="view" hidden aria-labelledby="editorTitle">
           <button class="back-button" data-back="captureView" type="button">← Back</button>
           <div class="page-heading">
-            <div><div class="eyebrow">STRUCTURED DRAFT</div><h1 id="editorTitle">Shape the handoff</h1><p>Only confirmed information belongs in structured fields.</p></div>
+            <div><div class="eyebrow">STEP 3 OF 4 · EDIT</div><h1 id="editorTitle">Shape the handoff</h1><p>Check the goal and key details. Leave any fields you don’t need blank.</p></div>
             <label class="revision-control">Revision<select id="revisionSelect" aria-label="Revision history"></select></label>
           </div>
           <div class="editor-stack">
@@ -174,7 +165,7 @@
         <section id="previewView" class="view" hidden aria-labelledby="previewTitle">
           <button class="back-button" data-back="editorView" type="button">← Edit pack</button>
           <div class="page-heading">
-            <div><div class="eyebrow">FINAL OUTBOUND VIEW</div><h1 id="previewTitle">Review every character</h1><p>Outbound actions use exactly the revision shown below.</p></div>
+            <div><div class="eyebrow">STEP 4 OF 4 · PREVIEW</div><h1 id="previewTitle">Review before sharing</h1><p>Check the exact text you’ll copy, insert or download.</p></div>
             <span id="previewModeBadge" class="revision-badge">Full</span>
           </div>
           <div class="card preview-controls">
@@ -195,7 +186,7 @@
             <div class="reduction"><small>Reduction</small><strong id="metricReduction">0%</strong><span>estimate</span></div>
           </div>
           <div id="previewAlert" class="notice" hidden></div>
-          <div class="preview-box"><div class="preview-toolbar"><span id="previewRevisionText">Revision 1 · full</span><button id="selectPreviewButton" class="text-button" type="button">Select all</button></div><textarea id="outboundPreview" readonly spellcheck="false" rows="21"></textarea></div>
+          <div class="preview-box"><div class="preview-toolbar"><span id="previewRevisionText">Revision 1 · full</span><button id="selectPreviewButton" class="text-button" type="button">Select all</button></div><textarea id="outboundPreview" aria-label="Handoff preview" readonly spellcheck="false" rows="21"></textarea></div>
           <div id="outboundFindings" class="findings-list compact"></div>
           <label id="outboundWarningAckRow" class="check-row warning-row" hidden><input id="outboundWarningAck" type="checkbox"><span><strong>I reviewed every warning in this outgoing revision</strong><small>Required again if the pack or output format changes.</small></span></label>
           <div class="share-grid">

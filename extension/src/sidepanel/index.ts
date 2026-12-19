@@ -90,7 +90,10 @@ function bindEvents(): void {
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-reveal]")) button.addEventListener("click", togglePassword);
   element<HTMLInputElement>("setupPassphrase").addEventListener("input", updateStrength);
   manualInput.addEventListener("input", updateSourceCounts);
-  trustSelect.addEventListener("change", () => { state.sourceTrust = trustSelect.value as TrustLevel; });
+  trustSelect.addEventListener("change", () => {
+    state.sourceTrust = trustSelect.value as TrustLevel;
+    setScanStatus("pending", "Not scanned");
+  });
   element<HTMLButtonElement>("clearInputButton").addEventListener("click", clearSource);
   element<HTMLButtonElement>("captureSelectionButton").addEventListener("click", () => void captureSelection());
   element<HTMLButtonElement>("providerCaptureButton").addEventListener("click", () => void captureProvider());
@@ -221,7 +224,6 @@ function clearSensitiveUiState(): void {
   const chips = element<HTMLElement>("destinationChips");
   chips.replaceChildren();
   chips.hidden = true;
-  element<HTMLElement>("scanStatus").textContent = "Not scanned";
   updateSourceCounts();
   updateDirtyUi();
 }
@@ -317,12 +319,24 @@ function updateStrength(): void {
   element<HTMLElement>("strengthText").textContent = score >= 3 ? "Strong phrase. Keep it somewhere only you control." : "Use 12+ characters; 18+ with mixed character types is stronger.";
 }
 
+function setScanStatus(status: "pending" | "blocked" | "warning" | "clear", label: string): void {
+  element("scanPill").dataset.status = status;
+  element("scanStatus").textContent = label;
+}
+
+function showScanResult(critical: boolean, warnings: boolean, clearLabel: string): void {
+  if (critical) setScanStatus("blocked", "Secrets blocked");
+  else if (warnings) setScanStatus("warning", "Warnings found");
+  else setScanStatus("clear", clearLabel);
+}
+
 function updateSourceCounts(): void {
+  setScanStatus("pending", "Not scanned");
   state.sourceText = manualInput.value;
   state.sourceCharacters = manualInput.value.length;
   element<HTMLElement>("sourceCharacters").textContent = manualInput.value.length.toLocaleString();
   element<HTMLElement>("sourceTokens").textContent = approximateTokens(manualInput.value).toLocaleString();
-  element<HTMLElement>("inputSizeState").textContent = manualInput.value.length > 262_144 ? "Large input" : manualInput.value ? "Ready to scan" : "Ready";
+  element<HTMLElement>("inputSizeState").textContent = manualInput.value.length > 262_144 ? "Large input" : manualInput.value.trim() ? "Ready to scan" : "Add text to scan";
   element<HTMLButtonElement>("reviewSourceButton").disabled = !manualInput.value.trim();
 }
 
@@ -403,14 +417,16 @@ function scanReviewedSource(): void {
     const score = element<HTMLElement>("securityScore");
     score.textContent = critical ? "BLOCKED" : warnings ? "REVIEW" : "CLEAR";
     score.classList.toggle("blocked", critical > 0);
+    score.classList.toggle("warning", !critical && warnings > 0);
     element<HTMLElement>("noFindings").hidden = state.sourceFindings.length > 0;
     element<HTMLButtonElement>("redactCriticalButton").hidden = critical === 0;
     element<HTMLButtonElement>("redactWarningsButton").hidden = warnings === 0;
     element<HTMLElement>("sourceWarningAckRow").hidden = warnings === 0;
-    element<HTMLElement>("scanStatus").textContent = critical ? "Secrets blocked" : warnings ? "Warnings found" : "Scan clear";
+    showScanResult(Boolean(critical), Boolean(warnings), "Scan clear");
     updateSecurityContinue();
   } catch (error) {
     element<HTMLButtonElement>("continueToEditorButton").disabled = true;
+    setScanStatus("blocked", "Scan failed");
     toast("Scanner failed safely: " + safeMessage(error), true);
   }
 }
@@ -525,6 +541,7 @@ function editorInputIds(): string[] {
 }
 
 function markDirty(): void {
+  setScanStatus("pending", "Needs scan");
   state.dirty = true;
   state.sourceWarningsAcknowledged = false;
   updateDirtyUi();
@@ -721,7 +738,7 @@ async function preparePreview(packOverride?: ContextPack): Promise<void> {
   alert.hidden = !(render.blocked || critical);
   alert.textContent = critical ? "Critical secrets remain in the final output. Redact them in the editor before sharing." : render.reason ?? "";
   alert.classList.toggle("danger-notice", critical || render.blocked);
-  element<HTMLElement>("scanStatus").textContent = critical ? "Secrets blocked" : warnings ? "Warnings found" : "Final scan clear";
+  showScanResult(Boolean(critical), Boolean(warnings), "Final scan clear");
   updateOutboundButtons();
 }
 
@@ -1175,9 +1192,16 @@ async function navigate(view: ViewId): Promise<void> {
 
 function showView(id: ViewId): void {
   for (const view of views) element<HTMLElement>(view).hidden = view !== id;
-  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-nav]")) button.classList.toggle("active", button.dataset.nav === id);
-  document.querySelector("main")?.scrollTo({ top: 0, behavior: "smooth" });
-  element<HTMLElement>(id).querySelector<HTMLElement>("h1, button, input, textarea, select")?.focus({ preventScroll: true });
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-nav]")) {
+    const active = button.dataset.nav === id;
+    button.classList.toggle("active", active);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  window.scrollTo({ top: 0, behavior: "instant" });
+  const view = element<HTMLElement>(id);
+  view.tabIndex = -1;
+  view.focus({ preventScroll: true });
 }
 
 function renderFindings(findings: SecurityFinding[], container: HTMLElement, options: { onRedact?: (finding: SecurityFinding) => void } = {}): void {
