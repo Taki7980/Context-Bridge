@@ -39,6 +39,20 @@ test("normalization changes line endings without changing protected code", () =>
   assert.match(output, /prose text/);
 });
 
+test("normalization separates adjacent protected spans", () => {
+  assert.equal(normalizeText("`a`  \t`b`"), "`a` `b`");
+  assert.equal(normalizeText("v1.0 v2.0"), "v1.0 v2.0");
+});
+
+test("blank lines collapse only outside fenced code", () => {
+  const code = ticks + "\na\n\n\n\nb\n" + ticks;
+  assert.equal(normalizeText("Intro\n\n\n\n" + code), "Intro\n\n\n" + code);
+});
+
+test("paragraph deduplication uses normalized offsets after CRLF", () => {
+  assert.deepEqual(deduplicateParagraphs("Intro\r\n\r\nRun `npm test` now.\r\n\r\nIntro"), ["Intro", "Run `npm test` now."]);
+});
+
 test("duplicate paragraphs are removed deterministically", () => {
   assert.deepEqual(deduplicateParagraphs("Alpha\n\nBeta\n\n alpha "), ["Alpha", "Beta"]);
 });

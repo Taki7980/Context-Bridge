@@ -47,20 +47,20 @@ export function normalizeText(input: string): string {
     const rawProse = text.slice(cursor, span.start);
     const normalizedProse = normalizeProse(rawProse);
     output += normalizedProse;
-    if (/[^\s]$/.test(normalizedProse) && /[\t ]$/.test(rawProse) && /^\S/.test(span.value)) output += " ";
+    if (/\S$/.test(output) && /[\t ]$/.test(rawProse) && /^\S/.test(span.value)) output += " ";
     output += span.value;
     cursor = span.end;
   }
   output += normalizeProse(text.slice(cursor));
-  return output.replace(/\n{4,}/g, "\n\n\n").trim();
+  return output.trim();
 }
 
 function normalizeProse(text: string): string {
-  return text.normalize("NFC").replace(/[\t ]+$/gm, "").replace(/[\t ]{2,}/g, " ");
+  return text.normalize("NFC").replace(/[\t ]+$/gm, "").replace(/[\t ]{2,}/g, " ").replace(/\n{4,}/g, "\n\n\n");
 }
 
 export function deduplicateParagraphs(text: string): string[] {
-  const { protectedText, values } = replaceProtectedSpans(text);
+  const { protectedText, values } = replaceProtectedSpans(normalizeLineEndings(text));
   const paragraphs = protectedText.split(/\n\s*\n/).map((value) => deduplicateLines(value).trim()).filter(Boolean);
   const seen = new Set<string>();
   const output: string[] = [];
