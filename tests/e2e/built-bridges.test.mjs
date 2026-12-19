@@ -146,13 +146,14 @@ async function waitForStart(child, ready) {
 
 async function syntheticPack() {
   const timestamp = new Date().toISOString();
-  const sourceId = crypto.randomUUID();
+  // Random UUIDs can contain digit runs that trigger the personal-data scanner.
+  const sourceId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee1";
   const evidence = "Synthetic built-server evidence.";
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(evidence));
   const contentHash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   return {
     schemaVersion: 1,
-    id: crypto.randomUUID(),
+    id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee2",
     revision: 1,
     title: "Synthetic remote build smoke",
     createdAt: timestamp,
@@ -166,7 +167,7 @@ async function syntheticPack() {
     blockers: [],
     unresolved: [],
     artifacts: [],
-    evidence: [{ id: crypto.randomUUID(), sourceId, text: evidence }],
+    evidence: [{ id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee3", sourceId, text: evidence }],
     sources: [{ id: sourceId, provider: "built-smoke", capturedAt: timestamp, trust: "user", contentHash }],
     sensitivity: "normal",
     policyProfile: "off",

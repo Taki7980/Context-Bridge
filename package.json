@@ -22,7 +22,7 @@
     "benchmark": "node --import tsx benchmarks/run.ts",
     "audit:permissions": "node scripts/audit-permissions.mjs",
     "audit:build": "node scripts/audit-build.mjs",
-    "audit:dependencies": "npm audit --audit-level=high",
+    "audit:dependencies": "npm audit --audit-level=moderate",
     "verify": "npm run typecheck && npm run lint && npm test && npm run test:security && npm run benchmark && npm run build && npm run audit:permissions && npm run audit:build && npm run test:e2e && npm run audit:dependencies",
     "package": "npm run build && node scripts/package.mjs"
   },
