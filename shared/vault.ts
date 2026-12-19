@@ -54,6 +54,12 @@ const auditEventSchema = z.object({
   mode: z.enum(["full", "delta", "none"]),
 }).strict();
 
+// Keep old audit records readable while validating new writes more strictly.
+export const auditEventSchemaForMessages = auditEventSchema.extend({
+  eventType: z.string().trim().min(1).max(80),
+  timestamp: z.string().max(64).datetime({ offset: true }),
+});
+
 export type AuditEvent = z.infer<typeof auditEventSchema>;
 
 export interface DestinationRevision {
@@ -299,7 +305,7 @@ export class Vault {
   }
 
   async appendAudit(value: AuditEvent): Promise<void> {
-    const event = auditEventSchema.parse(value);
+    const event = auditEventSchemaForMessages.parse(value);
     const existing = await this.readAudit();
     const events = [...existing, event].slice(-500);
     const envelope = await encryptJson(this.requireKey(), "audit", events, this.requireMeta().kdf);

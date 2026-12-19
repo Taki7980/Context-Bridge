@@ -125,7 +125,11 @@ test("audit events are content-free and strict", async () => {
     warningFindings: 1,
     mode: "full",
   });
-  assert.equal((await vault.readAudit())[0]?.eventType, "copy");
+  const event = (await vault.readAudit())[0]!;
+  assert.equal(event.eventType, "copy");
+  await assert.rejects(() => vault.appendAudit({ ...event, timestamp: "invalid" }));
+  await assert.rejects(() => vault.appendAudit({ ...event, eventType: "   " }));
+  assert.equal((await vault.readAudit()).length, 1);
   await assert.rejects(() => vault.appendAudit({
     eventType: "copy",
     timestamp: new Date().toISOString(),

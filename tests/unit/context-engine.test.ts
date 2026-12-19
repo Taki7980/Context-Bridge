@@ -128,6 +128,25 @@ test("renderer uses safe dynamic fences and keeps exact artifacts", async () => 
   assert.ok(result.text.includes(String.fromCharCode(96).repeat(5) + "text"));
 });
 
+test("render budget counts evidence framing and preserves exact fits", async () => {
+  const pack = await makePack();
+  pack.evidence[0]!.text = "x".repeat(4_000);
+  const full = renderPack(pack);
+  assert.equal(renderPack(pack, { budget: full.characters }).text, full.text);
+  const limited = renderPack(pack, { budget: full.characters - 1 });
+  assert.equal(limited.blocked, false);
+  assert.equal(limited.omittedEvidence, 1);
+  assert.ok(limited.characters < full.characters);
+  assert.ok(!limited.text.includes("xxx"));
+});
+
+test("policy overflow blocks a handoff even when the core fits", async () => {
+  const pack = await makePack({ evidence: [], policyProfile: "lean" });
+  pack.artifacts.push({ id: crypto.randomUUID(), type: "code", value: "x".repeat(4_000), sourceId: pack.sources[0]!.id, exact: true });
+  const budget = renderPack(pack, { includePolicy: false }).characters;
+  assert.equal(renderPack(pack, { budget }).blocked, true);
+});
+
 test("renderer blocks when protected core exceeds budget", async () => {
   const base = await makePack();
   const pack = parseContextPack({
